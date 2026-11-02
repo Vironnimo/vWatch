@@ -523,8 +523,8 @@ pub(super) enum FactsCmd {
     /// Measure again now (all projects when no id is given)
     Refresh {
         ids: Vec<String>,
-        /// Skip the GitHub CI lookup. Omit to measure CI along with local git facts.
-        #[arg(long)]
+        /// Skip GitHub CI, pull requests and issues. Omit to refresh GitHub along with local Git facts.
+        #[arg(long, alias = "offline")]
         no_ci: bool,
     },
     /// Facts of one project

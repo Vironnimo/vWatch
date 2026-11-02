@@ -22,7 +22,7 @@ Project Facts saves also compare the stored Facts revision captured before colle
 
 ## Explicit read acknowledgement
 
-`changes_snapshot` reads current report inputs and the saved baseline consistently without creating a baseline. `acknowledge_changes` rechecks the viewed token and saves the supplied snapshot inside an immediate transaction. A write arriving after the window's snapshot must remain unread. This guard is independent of document context tokens and owner undo receipts. Tests: `tests/digest.rs::concurrent_writes_cannot_be_silently_included_in_read_acknowledgement` and `::report_and_event_markers_share_the_explicit_read_snapshot`.
+`changes_snapshot` includes semantic GitHub item snapshots alongside current report inputs and reads them and the saved baseline consistently without creating a baseline. `acknowledge_changes` rechecks the viewed token and saves the supplied snapshot inside an immediate transaction. A write arriving after the window's snapshot must remain unread. This guard is independent of document context tokens and owner undo receipts. Tests: `tests/digest.rs::concurrent_writes_cannot_be_silently_included_in_read_acknowledgement` and `::report_and_event_markers_share_the_explicit_read_snapshot`.
 
 ## Durable observations and migrations
 

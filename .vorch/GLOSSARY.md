@@ -8,7 +8,7 @@ A watched repository with a stable vWatch identity, owner intent and retained in
 
 ## Facts
 
-Read-only measurements of a repository and its locally visible Git state, with optional CI evidence (repository-facts). They are not an agent's assessment or proof of a remote backup.
+Read-only measurements of a repository and its locally visible Git state, with optional GitHub CI, pull request and issue evidence (repository-facts). They are not an agent's assessment or proof of a remote backup.
 
 ## Card
 

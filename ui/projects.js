@@ -1,4 +1,5 @@
 import { tr, locale, localized } from './i18n.js';
+import { githubPanel, githubSummary } from './github.js';
 import { S, call, errText, load, render, setPref, toast } from './app.js';
 import { openQs, question } from './feedback.js';
 import { blockTasks, taskBtn } from './handoff.js';
@@ -7,7 +8,7 @@ import { blockAcross, blockNight, blockProjects, blockRecent, blockSafety, block
 import { $, CI, KIND, PHASE, STATUS, ago, byId, bytes, color, days, daysSince, dmod, dot, esc, fmtDate, fmtShort, foldAttrs, lastWork, minutesAgo, num, shownRow, spark, visible, weekly } from './presentation.js';
 import { renderEmpty } from './settings.js';
 
-const projectUnread = p => p.card_unread === true;
+const projectUnread = p => p.card_unread === true || p.github_unread === true;
 function cardFreshness(p) {
   if (!p.card) return `<span class="report-freshness">${tr("No report yet")}</span>`;
   const pending = p.pending_owner_replies > 0;
@@ -146,7 +147,7 @@ function projectPageHtml(p) {
     ${usage}
     ${c && c.personality ? `<div class="say" ${anchor('voice')}>„${esc(c.personality)}“</div>` : ''}</header>
     <nav class="project-jump" aria-label="${tr("Sections")}">${PROJECT_GROUPS.map(([key, title]) => `<button type="button" data-jump="${key}">${title}</button>`).join('')}</nav>`;
-  let work = statusBar, handbook = '', history = sinceHtml(p);
+  let work = statusBar + githubPanel(p), handbook = '', history = sinceHtml(p);
   if (!c) {
     work += `<p class="note">${tr("No assessment yet. The next Agent Run writes it. Find measured Git facts under “History & facts”.")}</p>`;
     handbook = `<p class="muted">${tr("No handbook yet. The next Agent Run writes it.")}</p>`;
@@ -240,7 +241,13 @@ function digestDestination(p, target) {
   const c = p.card || {}, normalized = value => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
   const same = (a, b) => normalized(a) === normalized(b);
   let group = 'work', fallback = 'group:work', anchors = [];
-  if (target?.section === 'recent') {
+  if (target?.section === 'github') {
+    fallback = 'github';
+    const section = p.facts?.github?.[target.kind];
+    const known = section?.state === 'ok' ? section : section?.last_success;
+    const items = [...(known?.items || []), ...(known?.retained_items || [])];
+    anchors = items.filter(item => item.number === target.number).map(item => `github:${target.kind}:${item.number}`);
+  } else if (target?.section === 'recent') {
     group = 'history'; fallback = 'recent';
     anchors = (c.recent_changes || []).flatMap((item, i) => ['date', 'title', 'detail'].every(key => same(item[key], target[key])) ? [`recent:${i}`] : []);
   } else if (target?.section === 'open') {

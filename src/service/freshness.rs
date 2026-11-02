@@ -68,6 +68,29 @@ fn ci_changed(card: &StoredCard, facts: &Value) -> bool {
     })
 }
 
+fn github_changed(card: &StoredCard, facts: &Value) -> bool {
+    let now = facts::github_basis(&facts["github"]);
+    let before = card
+        .basis
+        .as_ref()
+        .map(|b| &b["github"])
+        .unwrap_or(&Value::Null);
+    ["pull_requests", "issues"].iter().any(|kind| {
+        now[*kind].as_array().is_some_and(|items| {
+            if before[*kind].is_null() {
+                !items.is_empty()
+            } else {
+                now["repo"] != before["repo"]
+                    || items.iter().any(|item| {
+                        before[*kind]
+                            .as_array()
+                            .is_none_or(|old| !old.contains(item))
+                    })
+            }
+        })
+    }) || (facts["github"]["state"] == "none" && before["repo"].is_string())
+}
+
 fn owner_changes(
     card: &StoredCard,
     project: &Project,
@@ -115,7 +138,9 @@ pub(super) fn card_outdated(
         answered
             || status_changed
             || facts.is_some_and(|facts| {
-                facts.fingerprint != card.fingerprint || ci_changed(card, &facts.data)
+                facts.fingerprint != card.fingerprint
+                    || ci_changed(card, &facts.data)
+                    || github_changed(card, &facts.data)
             })
     })
 }
@@ -215,6 +240,9 @@ impl VWatch {
                 // a card written while CI was unsettled is due once CI turns red
                 Some(c) if stored.as_ref().is_some_and(|s| ci_changed(c, &s.data)) => {
                     Some("ci_changed")
+                }
+                Some(c) if stored.as_ref().is_some_and(|s| github_changed(c, &s.data)) => {
+                    Some("github_changed")
                 }
                 Some(_) if answered => Some("answered"),
                 Some(_) if status_changed => Some("status_changed"),

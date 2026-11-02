@@ -1,4 +1,5 @@
 import { tr, locale } from './i18n.js';
+import { githubOverview, githubSummary } from './github.js';
 import { S, call, errText, load, render, setPref, toast } from './app.js';
 import { fbButtons, hiddenByRating, myNote, noteFor, noteForm, openQs, question, questionAge, reply } from './feedback.js';
 import { taskBtn, trackedTask } from './handoff.js';
@@ -69,7 +70,7 @@ function renderRunStatus() {
   const reasonText = value => {
     if (Array.isArray(value)) return value.map(reasonText).join(', ');
     if (value && typeof value === 'object') return reasonText(value.message || value.code);
-    const labels = { no_card: tr("Assessment missing"), changed: tr("Project changed"), ci_changed: tr("CI changed"), answered: tr("Your answer is not in the report yet"), status_changed: tr("Your instructions changed"), new_fields: tr("Assessment needs additional fields"), stale: tr("Assessment is outdated"), idea_review: tr("Ideas are being reconsidered"), missing: tr("Portfolio brief missing"), new_day: tr("Today's portfolio brief missing"), owner_idea: tr("Your new idea needs assessment"), cards_changed: tr("Project reports updated"), cards_will_change: tr("Pending Project reports need updating first"), facts_unreadable: tr("Facts could not be read"), facts_missing: tr("Facts missing"), path_missing: tr("Project folder missing"), not_a_git_repository: tr("Not a Git repository"), git_status_failed: tr("Git status could not be read"), agent_failed: tr("Agent could not complete the review"), project_removed: tr("Project no longer watched"), project_archived: tr("Project archived") };
+    const labels = { no_card: tr("Assessment missing"), changed: tr("Project changed"), ci_changed: tr("CI changed"), github_changed: tr("GitHub changed"), answered: tr("Your answer is not in the report yet"), status_changed: tr("Your instructions changed"), new_fields: tr("Assessment needs additional fields"), stale: tr("Assessment is outdated"), idea_review: tr("Ideas are being reconsidered"), missing: tr("Portfolio brief missing"), new_day: tr("Today's portfolio brief missing"), owner_idea: tr("Your new idea needs assessment"), cards_changed: tr("Project reports updated"), cards_will_change: tr("Pending Project reports need updating first"), facts_unreadable: tr("Facts could not be read"), facts_missing: tr("Facts missing"), path_missing: tr("Project folder missing"), not_a_git_repository: tr("Not a Git repository"), git_status_failed: tr("Git status could not be read"), agent_failed: tr("Agent could not complete the review"), project_removed: tr("Project no longer watched"), project_archived: tr("Project archived") };
     return labels[value] || (typeof value === 'string' && !/^[a-z]+(?:_[a-z]+)+$/.test(value) ? value : tr("Further review needed"));
   };
   const name = p => byId(p.id) ? plink(p.id) : esc(p.name || p.id);
@@ -200,7 +201,7 @@ function blockProjects() {
       <p class="voice">${c ? `„${esc(c.personality || c.headline)}“` : `<span class="faint">${tr("No assessment yet. The next Agent Run will write it.")}</span>`}</p>
       ${c && c.personality ? `<p class="project-headline">${esc(c.headline)}</p>` : ''}
       ${goalLine(p)}
-      <div class="badges">${blocked ? `<span class="tag ask">${tr("{0} blocked", blocked)}</span>` : ''}${review ? `<span class="tag ask">${tr("{0} for review", review)}</span>` : ''}${waiting ? `<span class="tag ask">${waiting} ${waiting === 1 ? tr("Decision") : tr("Decisions")}</span>` : ''}${safety(p).ci === 'red' ? `<span class="tag bad">${tr("CI failed")}</span>` : ''}</div>
+      <div class="badges">${githubSummary(p)}${blocked ? `<span class="tag ask">${tr("{0} blocked", blocked)}</span>` : ''}${review ? `<span class="tag ask">${tr("{0} for review", review)}</span>` : ''}${waiting ? `<span class="tag ask">${waiting} ${waiting === 1 ? tr("Decision") : tr("Decisions")}</span>` : ''}${safety(p).ci === 'red' ? `<span class="tag bad">${tr("CI failed")}</span>` : ''}</div>
       <div class="tfoot">${cardFreshness(p)}</div>
     </button>`;
   };
@@ -361,7 +362,7 @@ function renderHandover() {
   const greeting = (S.portfolio && S.portfolio.greeting) || tr("Good morning. Watching {0} {1}.", n, n === 1 ? tr("Project") : tr("Projects"));
   return `<div class="handover">
     <div class="greet"><div class="kicker">${tr("Today · {0} {1}", n, n === 1 ? tr("Project") : tr("Projects"))}</div><h2>${esc(greeting)}</h2></div>
-    ${blockAttention()}${blockFocus()}${blockChanges()}
+    ${blockAttention()}${blockFocus()}${blockChanges()}${githubOverview(visible())}
     ${missingCardsNote()}
   </div>`;
 }
