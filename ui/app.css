@@ -1,4 +1,6 @@
 /* vWatch: Today, Projects, Ideas and Statistics share project records and owner actions. */
+/* Geist Sans is bundled as a variable font; its license ships in fonts/OFL.txt. */
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(fonts/geist-sans-variable.woff2) format('woff2'); }
 :root {
   --bg: #f4f2ee;
   --surface: #ffffff;
@@ -9,6 +11,9 @@
   --text-2: #5a5249;
   --text-3: #857b6f;
   --accent: #b35f00;
+  /* The mark's two metals (icons/), shared with vBot's wordmark; darkened here for the light page. */
+  --brand-steel: #6b645c;
+  --brand-copper: #8f5a24;
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --on-accent: #fff8ef;
   --good: #1f8a4f;
@@ -27,6 +32,7 @@
     --bg: #15130f; --surface: #1e1b17; --surface-2: #26231e; --line: #2e2a25; --line-2: #423c35;
     --text: #f1ede6; --text-2: #b3aa9e; --text-3: #8a8175;
     --accent: #e8870a; --on-accent: #17110a;
+    --brand-steel: #a39c94; --brand-copper: #c98d52;
     --good: #5fcf8f; --warn: #e5b53e; --info: #74adf2; --bad: #f28b82;
     --scrim: rgba(0, 0, 0, 0.55);
     color-scheme: dark;
@@ -49,10 +55,11 @@ p { margin: 0; }
 
 /* top bar */
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; justify-content: space-between; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.brand h1 { display: inline-flex; align-items: center; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
-.brand-icon { flex: none; margin-right: 10px; }
-.brand h1 span { color: var(--accent); }
+/* The wordmark matches vBot's: spaced copper capitals led by a steel initial, beside the transparent mark. */
+.brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.brand-mark { flex: none; display: block; object-fit: contain; }
+.brand h1 { font-family: var(--font-body); color: var(--brand-copper); font-size: 13.5px; font-weight: 600; letter-spacing: 0.22em; line-height: 1.2; text-transform: uppercase; margin-right: 2px; }
+.brand h1::first-letter { color: var(--brand-steel); }
 .brand .date { color: var(--text-2); font-size: 14px; }
 .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fresh { font-size: 12.5px; color: var(--text-3); }
