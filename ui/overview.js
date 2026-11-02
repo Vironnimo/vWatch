@@ -197,14 +197,13 @@ function blockProjects() {
     const tasks = projectTasks(p), blocked = tasks.filter(t => t.status === 'blocked').length, review = tasks.filter(t => t.status === 'review').length;
     return `<button class="tile" type="button" data-open="${esc(p.id)}">
       <div class="h"><span class="name">${dot(p.id)}${esc(p.name)}</span><span class="pills">${fresh}${p.status !== 'active' ? `<span class="pill unknown">${esc(STATUS[p.status])}</span>` : phasePill(p)}</span></div>
-      <p class="voice">${c ? `„${esc(c.personality || c.headline)}“` : `<span class="faint">${tr("No assessment yet. The next Agent Run will write it.")}</span>`}</p>
-      ${c && c.personality ? `<p class="project-headline">${esc(c.headline)}</p>` : ''}
+      ${c ? `<p class="project-headline">${esc(c.headline)}</p>${c.personality ? `<p class="voice">„${esc(c.personality)}“</p>` : ''}` : `<p class="voice faint">${tr("No assessment yet. The next Agent Run will write it.")}</p>`}
       ${goalLine(p)}
       <div class="badges">${blocked ? `<span class="tag ask">${tr("{0} blocked", blocked)}</span>` : ''}${review ? `<span class="tag ask">${tr("{0} for review", review)}</span>` : ''}${waiting ? `<span class="tag ask">${waiting} ${waiting === 1 ? tr("Decision") : tr("Decisions")}</span>` : ''}${safety(p).ci === 'red' ? `<span class="tag bad">${tr("CI failed")}</span>` : ''}</div>
       <div class="tfoot">${cardFreshness(p)}</div>
     </button>`;
   };
-  return mod('projects', tr("Your Projects"), tr("Decisions, pending results and due goals first"), `<div class="tiles">${list.map(tile).join('')}</div>`);
+  return mod('projects', tr("Your Projects"), null, `<div class="tiles">${list.map(tile).join('')}</div>`);
 }
 
 // one question: answer it or mark it done; answered ones show the reply until the next card
@@ -239,7 +238,7 @@ function blockRecent(limit = 10) {
     return `${h}${c.detail ? `<details class="ev-item" ${foldAttrs(`recent:${c.project}:${c.date}:${c.title}:${c.detail}`)}><summary>${head}</summary><p>${esc(c.detail)}</p></details>` : `<div class="ev-item"><div class="sum">${head}</div></div>`}`;
   }).join('');
   const more = items.length > limit ? `<div class="recent-controls"><span class="faint">${showAllRecent ? tr("{0} entries", items.length) : tr("{0} newest of {1}", limit, items.length)}</span><button class="more" type="button" data-recent-all>${showAllRecent ? tr("show only the newest {0}", limit) : tr("show all {0}", items.length)}</button></div>` : '';
-  return mod('recent', tr("What happened"), tr("Last 14 days, newest first. On the same day, recently updated Cards come first. Click for details"), `${more}<div class="events">${body}</div>`);
+  return mod('recent', tr("What happened"), null, `${more}<div class="events">${body}</div>`);
 }
 
 function blockSafety() {
@@ -301,7 +300,7 @@ function blockAcross() {
     ...(pf.synergies || []).map(s => ideaCard(s, s.projects, null, tr("Connection"))),
     ...(pf.park_or_revive || []).map(verdict),
   ].filter(Boolean);
-  return cards.length ? mod('across', tr("Across all Projects"), tr("What becomes visible when you look at them together"), `<div class="cards3">${cards.join('')}</div>`) : '';
+  return cards.length ? mod('across', tr("Across all Projects"), null, `<div class="cards3">${cards.join('')}</div>`) : '';
 }
 
 
