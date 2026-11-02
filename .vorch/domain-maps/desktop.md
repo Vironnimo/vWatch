@@ -21,8 +21,6 @@ Adding a document field requires its schema/default and guide in the owning doma
 
 ## Conventions
 
-Presentation keeps one hierarchy: six type sizes (`--fs-meta` to `--fs-page` in `app.css`), one label family (filled `tag` for findings, outlined `pill` for state), cards only where items are read as a unit, and no sentence under a heading that only explains the section to the owner - counts and dates stay. Decorative Agent prose (the project voice) sits below the factual state, not above it.
-
 Feature modules keep their transient state private and render HTML strings. Share named actions/read models through explicit imports; do not pass the whole page's state or functions as a feature context. The service snapshot `S` is replaced only by the entry point's acceptance logic. Use `esc` for stored text in markup. Keep unsent drafts, selected targets and open disclosures independently of generated DOM: a background reload rebuilds the page. Feature handlers delegate through document-level `data-*` targets; preserve modal precedence and their relationship to stable project and item IDs.
 
 The service owns project identity, ratings, task transitions, warning decisions and undo guards. A successful save followed by a failed refresh or clipboard write is still saved. Display that distinction and reload before retrying an uncertain mutation. Feature-specific interaction contracts are in `desktop/interactions.md`.

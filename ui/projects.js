@@ -31,7 +31,6 @@ function goalLine(p) {
 
 const projectDrafts = {}; // unsaved status note and goal fields per project
 let openId = null;      // project whose page is open under "Projekte"
-let projectTab = 'work'; // which part of the project page is shown
 const projectEditors = new Set(); // projects whose status and goal fields are open
 let projectSearch = null; // the exact search destination, retained during data refresh
 let since = null;       // { id, data }: what happened since the owner last opened that project
@@ -107,17 +106,6 @@ function sinceHtml(p) {
 
 // ---------- project page ----------
 const PROJECT_GROUPS = localized(() => ([['work', tr("Resume work")], ['handbook', tr("Start & handbook")], ['history', tr("History & facts")]]));
-const projectGroupKey = key => PROJECT_GROUPS.some(([known]) => known === key) ? key : 'work';
-// Only one part of the project page is shown; the others stay in the markup so
-// search and digest destinations keep their anchors.
-function showProjectGroup(key) {
-  projectTab = projectGroupKey(key);
-  for (const [group] of PROJECT_GROUPS) {
-    const section = $(`#project-group-${group}`), tab = $(`.project-jump [data-jump="${group}"]`);
-    if (section) section.hidden = group !== projectTab;
-    if (tab) tab.setAttribute('aria-pressed', String(group === projectTab));
-  }
-}
 const pastReplies = p => Object.entries(S.feedback || {}).filter(([id, f]) => f.project_id === p.id
   && f.item?.kind === 'question' && ['answered', 'done'].includes(f.value)
   && !(p.card?.waiting_on_you || []).some(w => w.id === id))
@@ -150,14 +138,14 @@ function projectPageHtml(p) {
     </dl>` : `<p class="muted">${f.error === 'path_missing' ? tr("The folder no longer exists.") : tr("Not a Git repository, so no Git facts.")}</p>`;
   const r = c && c.reentry || {};
   const u = c && c.usage || {};
-  const usage = u.summary ? `<div class="project-usage" ${anchor('usage')}><span class="faint">${tr("Everyday use")}</span><p>${esc(u.summary)}${u.last_used ? ` <span class="muted">${tr("· last used {0}", fmtDate(u.last_used))}</span>` : ''}</p>${u.evidence ? `<details class="usage-evidence" ${foldAttrs(`usage:${p.id}`)}><summary class="more">${tr("Evidence")}</summary><div class="muted">${esc(u.evidence)}</div></details>` : ''}</div>` : '';
+  const usage = u.summary ? `<div class="project-usage" ${anchor('usage')}><span class="faint">${tr("Everyday use")}</span><p>${esc(u.summary)}${u.last_used ? ` <span class="muted">${tr("· last used {0}", fmtDate(u.last_used))}</span>` : ''}</p>${u.evidence ? `<div class="muted">${esc(u.evidence)}</div>` : ''}</div>` : '';
   const head = `<header class="project-summary"><h2 class="pname" ${anchor('name')}>${dot(p.id)}${esc(p.name)} ${p.status !== 'active' ? `<span class="pill unknown">${esc(STATUS[p.status])}</span>` : phasePill(p)}${projectUnread(p) ? `<span class="pill new">${tr("unread")}</span>` : ''}</h2>
     ${c ? `<div class="one" ${anchor('purpose')}>${esc(c.one_liner)}</div>` : ''}
     <div class="project-brief">${c ? `<div class="project-current" ${anchor('headline')}><span class="faint">${tr("Current state")}</span><p>${esc(c.headline)}</p>${cardFreshness(p)}</div>` : ''}
     ${r.next_step ? `<div class="project-next" ${anchor('reentry')}><span class="faint">${tr("Next step")}</span><p>${esc(r.next_step)}</p>${r.why ? `<div class="muted">${esc(r.why)}</div>` : ''}${r.done_when ? `<div class="muted">${tr("Done when: {0}", esc(r.done_when))}</div>` : ''}${taskBtn(`reentry:${p.id}`, { projects: [p.id], title: r.next_step, why: r.why, done_when: r.done_when })}</div>` : ''}</div>
     ${usage}
     ${c && c.personality ? `<div class="say" ${anchor('voice')}>„${esc(c.personality)}“</div>` : ''}</header>
-    <nav class="project-jump" role="tablist" aria-label="${tr("Sections")}">${PROJECT_GROUPS.map(([key, title]) => `<button type="button" role="tab" data-jump="${key}" aria-pressed="${key === projectTab}" aria-controls="project-group-${key}">${title}</button>`).join('')}</nav>`;
+    <nav class="project-jump" aria-label="${tr("Sections")}">${PROJECT_GROUPS.map(([key, title]) => `<button type="button" data-jump="${key}">${title}</button>`).join('')}</nav>`;
   let work = statusBar, handbook = '', history = sinceHtml(p);
   if (!c) {
     work += `<p class="note">${tr("No assessment yet. The next Agent Run writes it. Find measured Git facts under “History & facts”.")}</p>`;
@@ -175,7 +163,7 @@ function projectPageHtml(p) {
     work += section('questions', tr("Waiting for you"), c.waiting_on_you.length ? `<ul class="qs">${c.waiting_on_you.map(w => question(w, true).replace('<li ', `<li ${anchor(`question:${w.id}`)} `)).join('')}</ul>` : '')
       + section('open-ends', tr("Open ends"), c.open_ends.length ? `<div class="list">${c.open_ends.map((o, i) => `<div class="row" ${anchor(`open:${i}`)}><div class="t">${esc(o.title)}${openEndAge(p, o) ? ` <span class="faint q-age">${esc(openEndAge(p, o))}</span>` : ''}</div><span class="tag">${esc(KIND[o.kind] || o.kind)}</span>${o.detail ? `<div class="d">${esc(o.detail)}</div>` : ''}${o.source ? `<div class="d mono">${esc(o.source)}</div>` : ''}<div class="d">${taskBtn(`open:${p.id}:${o.title}`, { projects: [p.id], title: o.title, why: o.detail, evidence: o.source })}</div></div>`).join('')}</div>` : '')
       + ['recommendation', 'idea'].map(category => section(category === 'idea' ? 'suggestions' : 'recommendations', PROPOSAL_CATEGORIES[category], suggestions(category) ? `<div class="cards2">${suggestions(category)}</div>` : '')).join('')
-      + section('decisions', tr("Intentional decisions"), (c.decisions || []).length ? `<ul class="bullets">${c.decisions.map((n, i) => `<li ${anchor(`decision:${i}`)}>${esc(n)}</li>`).join('')}</ul>` : '')
+      + section('decisions', tr("Intentional decisions"), (c.decisions || []).length ? `<ul class="bullets">${c.decisions.map((n, i) => `<li ${anchor(`decision:${i}`)}>${esc(n)}</li>`).join('')}</ul>` : '', tr("From the Project's documents"))
       + section('connections', tr("Connections"), c.cross_project_hints.length ? `<ul class="bullets">${c.cross_project_hints.map((n, i) => `<li ${anchor(`connection:${i}`)}>${esc(n)}</li>`).join('')}</ul>` : '');
     handbook = (c.stack ? `<div class="stack" ${anchor('stack')}>${esc(c.stack)}</div>` : '')
       + (hbEmpty(c.handbook) ? `<p class="muted">${tr("No handbook yet. The next Agent Run writes it.")}</p>` : handbookBody(c.handbook, true))
@@ -183,7 +171,7 @@ function projectPageHtml(p) {
     history += section('recent', tr("Recent changes"), c.recent_changes.length ? `<div class="list">${c.recent_changes.map((ch, i) => ({ ch, i })).sort((a, b) => b.ch.date.localeCompare(a.ch.date)).map(({ ch, i }) => `<div class="row" ${anchor(`recent:${i}`)}><div class="t">${esc(ch.title)}</div><div class="faint mono">${fmtShort(ch.date)}</div>${ch.detail ? `<div class="d">${esc(ch.detail)}</div>` : ''}</div>`).join('')}</div>` : '')
       + section('vision', tr("Vision and progress"), v.statement || v.progress_note || v.progress_pct != null ? `<div>${v.statement ? `<p>${esc(v.statement)}</p>` : ''}${v.progress_pct != null ? `<div class="faint">${tr("Agent assessment: {0} %", Number(v.progress_pct))}</div>` : ''}${v.progress_note ? `<p class="muted">${esc(v.progress_note)}</p>` : ''}</div>` : '')
       + section('milestones', tr("Milestones"), c.milestones.length ? `<ol class="timeline">${c.milestones.map((m, i) => `<li ${anchor(`milestone:${i}`)}><span class="when">${fmtDate(m.date)}</span><span class="rail"></span><span class="what">${esc(m.title)}</span></li>`).join('')}</ol>` : '')
-      + section('chronicle', tr("Chronicle"), chronicle)
+      + section('chronicle', tr("Chronicle"), chronicle, tr("Headline of each Card version, newest first"))
       + section('health', tr("Health"), c.health_notes.length ? `<ul class="bullets">${c.health_notes.map((n, i) => `<li ${anchor(`health:${i}`)}>${esc(n)}</li>`).join('')}</ul>` : '')
       + (c.phase_evidence ? `<p class="muted" ${anchor('phase')}>${esc(c.phase_evidence)}</p>` : '');
   }
@@ -195,7 +183,7 @@ function projectPageHtml(p) {
     + warningControls(p) + section('facts', tr("Facts from Git"), factsKv, p.facts_collected_at ? tr("measured {0} min ago", minutesAgo(p.facts_collected_at)) : null)
     + (f.is_git && f.ok !== false ? `<details class="commit-history" ${foldAttrs(`commits:${p.id}`)}><summary>${tr("View commit activity")}</summary>${spark(weekly(p), color(p.id), 48)}</details>` : '');
   const groups = { work, handbook, history };
-  return `<article class="project-detail" aria-label="${esc(p.name)}">${head}${PROJECT_GROUPS.map(([key, title]) => `<section id="project-group-${key}" class="project-group" role="tabpanel" ${anchor(`group:${key}`)}${key === projectTab ? '' : ' hidden'}><h2 class="group-title">${title}</h2>${groups[key]}</section>`).join('')}</article>`;
+  return `<article class="project-detail" aria-label="${esc(p.name)}">${head}${PROJECT_GROUPS.map(([key, title]) => `<section id="project-group-${key}" class="project-group" ${anchor(`group:${key}`)}><h2 class="group-title">${title}</h2>${groups[key]}</section>`).join('')}</article>`;
 }
 
 // Selecting a project records a visit; refreshing the page around it does not.
@@ -207,7 +195,7 @@ function openProject(id, searchTarget = null, fromList = false) {
   projectSearch = searchTarget;
   openId = id;
   if (S.prefs.style !== 'board') setPref('style', 'board'); else render();
-  if (switching && !searchTarget) { projectTab = 'work'; window.scrollTo(0, 0); }
+  if (switching && !searchTarget) window.scrollTo(0, 0);
   if (fromList) document.querySelector(`.project-list [data-open="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   else if (!searchTarget) $('#project-page [data-search-anchor="name"]')?.focus({ preventScroll: true });
   call('open_project', { id }).then(r => { if (openId === id && r.since) { since = { id, data: r.since }; renderProjectPage(); } }).catch(() => {});
@@ -233,8 +221,6 @@ function closeProject() {
 function revealProjectTarget(anchor, focus = true) {
   const target = $(`#project-page [data-search-anchor="${CSS.escape(anchor)}"]`);
   if (!target) return;
-  const owner = target.closest?.('.project-group');
-  if (owner?.id) showProjectGroup(owner.id.replace('project-group-', ''));
   for (let parent = target.parentElement; parent; parent = parent.parentElement) {
     if (parent.tagName === 'DETAILS') parent.open = true;
   }
@@ -245,7 +231,6 @@ function revealProjectTarget(anchor, focus = true) {
 // `group` names the part of the page that holds the anchor; it is the fallback when the anchor is gone
 function openProjectTarget(id, group = 'work', anchor = 'name') {
   if (!byId(id)) return;
-  projectTab = projectGroupKey(group);
   openProject(id, { id, group, anchor });
   if ($(`#project-page [data-search-anchor="${CSS.escape(anchor)}"]`)) revealProjectTarget(anchor);
   else revealProjectTarget(`group:${PROJECT_GROUPS.some(([key]) => key === group) ? group : 'work'}`);
@@ -282,8 +267,7 @@ function openDigestTarget(id, target) {
   if (!destination.exact) toast(tr("The exact entry is no longer available or is ambiguous. Showing its Project section."));
 }
 function jumpTo(group) {
-  showProjectGroup(group);
-  const target = $(`#project-group-${projectTab}`);
+  const target = $(`#project-group-${group}`);
   if (!target) return;
   target.scrollIntoView({ block: 'start' });
   target.focus({ preventScroll: true });

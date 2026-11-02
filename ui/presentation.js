@@ -73,7 +73,7 @@ function mod(id, title, sub, body) {
   MOD_TITLES[id] = title;
   if (!body) return '';
   const collapsed = collapsedMods().has(id), action = collapsed ? tr("expand") : tr("collapse");
-  return `<section class="mod${collapsed ? ' is-collapsed' : ''}" data-mod="${id}"><div class="mod-head"><div><h2>${esc(title)}</h2>${sub && !collapsed ? `<div class="sub">${esc(sub)}</div>` : ''}</div><button class="mod-toggle" type="button" data-mod-toggle="${id}" aria-expanded="${!collapsed}" aria-controls="mod-${id}-body" aria-label="${esc(title)} ${action}"><span aria-hidden="true">${collapsed ? '▸' : '▾'}</span></button></div><div class="mod-body" id="mod-${id}-body"${collapsed ? ' hidden' : ''}>${body}</div></section>`;
+  return `<section class="mod${collapsed ? ' is-collapsed' : ''}" data-mod="${id}"><div class="mod-head"><div><h2>${esc(title)}</h2>${sub && !collapsed ? `<div class="sub">${esc(sub)}</div>` : ''}</div><button class="mod-toggle" type="button" data-mod-toggle="${id}" aria-expanded="${!collapsed}" aria-controls="mod-${id}-body" aria-label="${esc(title)} ${action}"><span aria-hidden="true">${collapsed ? '▸' : '▾'}</span> ${action}</button></div><div class="mod-body" id="mod-${id}-body"${collapsed ? ' hidden' : ''}>${body}</div></section>`;
 }
 const dmod = (title, body, sub) => body ? `<section class="mod"><div class="mod-head"><div><h2>${esc(title)}</h2>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div></div>${body}</section>` : '';
 
