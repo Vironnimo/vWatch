@@ -327,6 +327,7 @@ impl VWatch {
                     "has_remote": f["has_remote"], "ahead": f["ahead"],
                     "dirty": pick(&f["dirty"], &["files", "lines_added", "lines_removed", "oldest_change"]),
                     "ci": pick(&f["ci"], &["state", "failing", "at"]),
+                    "github": f["github"],
                     "unmerged_branches": f["branches"]["unmerged"].as_array().map(Vec::len),
                     "extra_worktrees": f["worktrees"]["count"],
                 },

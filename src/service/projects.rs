@@ -542,6 +542,7 @@ impl VWatch {
                     data["ci"] = ci.clone();
                 }
             }
+            self.preserve_github_evidence(project, before.as_ref(), &mut data)?;
             if data["ok"] == true {
                 data["space"] = match before
                     .as_ref()
@@ -564,14 +565,87 @@ impl VWatch {
                 "ok": data["ok"].as_bool().unwrap_or(false),
                 "error": data.get("error").cloned().unwrap_or(Value::Null),
                 "incomplete_measurements": if data["ok"] == true {
-                    [("dirty_lines", data["dirty"]["line_counts"]["ok"] == true), ("rebuildable_space", data["space"]["ok"] == true)]
+                    [("dirty_lines", data["dirty"]["line_counts"]["ok"] == true), ("rebuildable_space", data["space"]["ok"] == true), ("github", !data["github"].is_object() || matches!(data["github"]["state"].as_str(), Some("none" | "skipped")) || (data["github"]["state"] == "ok" && data["github"]["issues"]["open_complete"] == true && data["github"]["pull_requests"]["open_complete"] == true))]
                         .into_iter().filter_map(|(name, ok)| (!ok).then_some(name)).collect::<Vec<_>>()
                 } else { Vec::new() },
-                "changed": before.is_none_or(|b| b.fingerprint != fp),
+                "changed": before.is_none_or(|b| b.fingerprint != fp || facts::github_basis(&b.data["github"]) != facts::github_basis(&data["github"])),
             }));
         }
         Err(VWatchError::new("facts_conflict", format!("Facts for '{}' kept changing during refresh. The outdated measurements were discarded.", project.id))
             .hint("Retry the facts refresh after concurrent refreshes finish."))
+    }
+
+    fn preserve_github_evidence(
+        &self,
+        project: &Project,
+        before: Option<&StoredFacts>,
+        data: &mut Value,
+    ) -> Result<()> {
+        let Some(before) = before.filter(|b| {
+            data["github"]["repo"].is_string() && b.data["github"]["repo"] == data["github"]["repo"]
+        }) else {
+            return Ok(());
+        };
+        let old_basis = facts::github_basis(&before.data["github"]);
+        let baseline = self.store.pref("changes_read")?.unwrap_or(Value::Null);
+        let read = baseline["snapshot"]["projects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["id"] == project.id)
+            .map(|p| &p["github"])
+            .unwrap_or(&Value::Null);
+        let card = self.store.latest_card(&project.id)?;
+        let reviewed = card
+            .as_ref()
+            .and_then(|c| c.basis.as_ref())
+            .map(|b| &b["github"])
+            .unwrap_or(&Value::Null);
+        for kind in ["pull_requests", "issues"] {
+            let previous = &before.data["github"][kind];
+            if data["github"][kind]["state"] == "ok" {
+                let current = data["github"][kind]["items"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let consumed = |basis: &Value, item: &Value| {
+                    basis["repo"] == data["github"]["repo"]
+                        && basis[kind]
+                            .as_array()
+                            .is_some_and(|items| items.contains(item))
+                };
+                let retained: Vec<_> = old_basis[kind]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|old| !current.iter().any(|item| item["number"] == old["number"]))
+                    .filter(|old| !consumed(read, old) || !consumed(reviewed, old))
+                    .cloned()
+                    .collect();
+                if !retained.is_empty() {
+                    data["github"][kind]["retained_items"] = json!(retained);
+                }
+            } else if data["github"]["state"] != "none" {
+                let mut saved = if previous["state"] == "ok" {
+                    let mut saved = previous.clone();
+                    saved["collected_at"] = json!(before.collected_at);
+                    saved
+                } else {
+                    previous["last_success"].clone()
+                };
+                if saved["state"] == "ok" {
+                    if !data["github"][kind].is_object() {
+                        data["github"][kind] = json!({"state":"skipped"});
+                    }
+                    // Retrieval time is stored on facts, never in successful semantic payloads.
+                    if saved["collected_at"].is_null() {
+                        saved["collected_at"] = json!(before.collected_at);
+                    }
+                    data["github"][kind]["last_success"] = saved;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn stored_facts(&self, id: &str) -> Result<crate::store::StoredFacts> {

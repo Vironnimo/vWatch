@@ -9,9 +9,10 @@ pub(crate) struct ChangesSnapshot {
 
 fn changes_source(db: &Connection) -> Result<Value> {
     let mut statement = db.prepare(
-        "SELECT p.id, p.name, p.status, c.id, c.data, c.owner_basis
+        "SELECT p.id, p.name, p.status, c.id, c.data, c.owner_basis, f.data
          FROM projects p
          LEFT JOIN cards c ON c.id = (SELECT MAX(id) FROM cards WHERE project_id = p.id)
+         LEFT JOIN facts f ON f.project_id = p.id
          WHERE p.removed_at IS NULL ORDER BY p.id",
     )?;
     let projects: Vec<Value> = statement
@@ -22,6 +23,7 @@ fn changes_source(db: &Connection) -> Result<Value> {
                 "card_version": row.get::<_, Option<i64>>(3)?,
                 "card": row.get::<_, Option<String>>(4)?.map(json),
                 "owner_basis": row.get::<_, Option<String>>(5)?.map(json),
+                "github": crate::facts::github_basis(&row.get::<_, Option<String>>(6)?.map(json).unwrap_or(Value::Null)["github"]),
             }))
         })?
         .collect::<Result<_>>()?;

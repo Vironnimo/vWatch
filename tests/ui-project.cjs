@@ -15,6 +15,35 @@ function target(a, anchor) {
   return n;
 }
 const page = a => a.node('#project-page').innerHTML;
+
+test('GitHub shows measured counts, escaped items, review state and explicit unknown coverage in both languages', async () => {
+  const a = await app(undefined, expose), p = a.state.projects[0];
+  p.facts = {};
+  p.facts.github = { state: 'ok', repo: 'o/r', url: 'https://github.com/o/r',
+    pull_requests: { state: 'ok', total_open: 1, open_complete: true, closed_complete: true,
+      items: [{ number: 7, title: '<script> PR', url: 'https://github.com/o/r/pull/7', state: 'open', author: 'alice', draft: false, review: 'CHANGES_REQUESTED', checks: 'FAILURE', updated_at: '2026-09-30T08:00:00Z' }] },
+    issues: { state: 'ok', total_open: 6, open_complete: false, closed_complete: false,
+      items: Array.from({ length: 6 }, (_, i) => ({ number: i + 10, title: `Bug ${i}`, url: `https://github.com/o/r/issues/${i + 10}`, state: 'open', is_bug: true, labels: ['<bug>'] })) } };
+  let html = a.ui.projectPageHtml(p);
+  assert.match(html, /&lt;script&gt; PR/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /Änderungen angefordert/);
+  assert.match(html, /Checks fehlgeschlagen/);
+  assert.match(html, /unvollständig/);
+  assert.match(html, /github:pull_requests:7/);
+  assert.match(html, /&lt;bug&gt;/);
+  p.facts.github.issues = { state: 'unknown', last_success: p.facts.github.issues };
+  html = a.ui.projectPageHtml(p);
+  assert.match(html, /Unbekannt/);
+  assert.match(html, /Anmeldung in gh/);
+  assert.doesNotMatch(html, /Keine offenen Issues/);
+  a.state.prefs.language = 'en';
+  await a.ui.load(false);
+  html = a.ui.projectPageHtml(p);
+  assert.match(html, /Changes requested/);
+  assert.match(html, /Unknown/);
+  assert.match(html, /Open list incomplete/);
+});
 // one part of the project page, from its heading to the next part
 const group = (html, key) => html.slice(html.indexOf(`id="project-group-${key}"`)).split('<section id="project-group-')[0];
 const click = (a, selector, dataset = {}) => a.dispatch('click', { target: { closest: value => value === selector ? { dataset } : null } });

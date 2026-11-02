@@ -262,8 +262,28 @@ fn digest_items(
     feedback: &[Value],
 ) -> std::collections::BTreeMap<String, DigestItem> {
     let mut items = std::collections::BTreeMap::new();
-    // Only authored developments belong in this reading list. Measured Git
-    // state has its own project view, including when old baselines contain it.
+    // Authored developments and explicit GitHub item states share the read baseline.
+    // Local Git state remains in its own measured view.
+    for kind in ["pull_requests", "issues"] {
+        for item in project["github"][kind].as_array().into_iter().flatten() {
+            let category = if kind == "issues" {
+                "github_issue"
+            } else {
+                "github_pr"
+            };
+            let state = item["state"].as_str().unwrap_or("unknown");
+            let label = if kind == "issues" { "Issue" } else { "PR" };
+            let title = format!(
+                "{label} #{}: {}",
+                item["number"],
+                item["title"].as_str().unwrap_or("")
+            );
+            items.insert(format!("{category}:{}:{}", project["github"]["repo"], item["number"]), DigestItem {
+                category, title, detail: state.into(), next_step: String::new(), comparison: item.clone(),
+                target: json!({"section":"github", "url":item["url"], "number":item["number"], "kind":kind}),
+            });
+        }
+    }
     let card = &project["card"];
     for item in card["open_ends"].as_array().into_iter().flatten() {
         let detail = item["detail"].as_str().unwrap_or("").to_owned();
@@ -457,6 +477,36 @@ impl VWatch {
                     if prior.is_some_and(|old| old.comparison == item.comparison) {
                         continue;
                     }
+                    if item.category.starts_with("github_") {
+                        let state = item.comparison["state"].as_str().unwrap_or("unknown");
+                        if prior.is_none()
+                            && state != "open"
+                            && item.comparison["updated_at"]
+                                .as_str()
+                                .is_some_and(|at| at <= baseline["at"].as_str().unwrap_or(""))
+                        {
+                            continue;
+                        }
+                        let transitioned = prior.map_or_else(
+                            || {
+                                item.comparison["closed_at"]
+                                    .as_str()
+                                    .is_some_and(|at| at > baseline["at"].as_str().unwrap_or(""))
+                            },
+                            |p| p.comparison["state"] != item.comparison["state"],
+                        );
+                        let prefix = match state {
+                            "merged" if transitioned => "Pull request merged",
+                            "closed" if transitioned => "GitHub item closed",
+                            "open" if transitioned => "GitHub item reopened",
+                            _ if prior.is_some() || state != "open" => "GitHub item updated",
+                            _ => "New GitHub item",
+                        };
+                        entries.push(json!({"project":project["id"], "kind":if state != "open" && transitioned {"resolved"} else {"new"},
+                            "title":format!("{prefix}: {}",item.title), "title_prefix":prefix,"source_title":item.title,
+                            "detail":"", "next_step":"", "target":item.target}));
+                        continue;
+                    }
                     let (kind, prefix) = match item.category {
                         "applied" => ("decision_applied", "Answer incorporated into Card"),
                         "open" if prior.is_some() => ("new", "Open end updated"),
@@ -496,7 +546,8 @@ impl VWatch {
                 if let Some(id) = project["id"].as_str() {
                     let old_card = old.map_or(&Value::Null, |p| &p["card"]);
                     projects.insert(id.to_owned(), json!({
-                        "card_unread": entries.len() != first_entry
+                        "github_unread": entries[first_entry..].iter().any(|e| e["target"]["section"] == "github"),
+                        "card_unread": entries[first_entry..].iter().any(|e| e["target"]["section"] != "github")
                             || (project["card"] != *old_card
                                 && reading_content(&project["card"]) != reading_content(old_card)),
                         "unread_recent_changes": unread_recent,
@@ -659,6 +710,9 @@ impl VWatch {
         }
         for project in &mut projects {
             let read = project["id"].as_str().and_then(|id| reading.get(id));
+            project["github_unread"] = read
+                .map(|r| r["github_unread"].clone())
+                .unwrap_or(Value::Null);
             project["card_unread"] = read
                 .map(|read| read["card_unread"].clone())
                 .unwrap_or(Value::Null);

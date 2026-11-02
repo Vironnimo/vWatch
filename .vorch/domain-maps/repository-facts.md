@@ -28,7 +28,9 @@ The collector represents unknown upstream comparisons with null values rather th
 
 ## External Dependencies
 
-Git supplies local facts; `gh` optionally supplies GitHub CI state. CI lookup runs alongside local collection and has its own deadline. It prefers an `origin` GitHub remote, reads the local remote HEAD for the default branch and falls back to the checked-out branch. Failed/unavailable `gh` remains unknown, and skipped CI is distinct from no workflows. No fetch updates remote-tracking information during observation.
+Git supplies local facts; `gh` optionally supplies GitHub CI state and collaboration snapshots; `src/facts/github.rs` owns pull requests and issues. CI lookup runs alongside local collection and has its own deadline. It prefers an `origin` GitHub remote, reads the local remote HEAD for the default branch and falls back to the checked-out branch. Failed/unavailable `gh` remains unknown, and skipped CI is distinct from no workflows. No fetch updates remote-tracking information during observation.
+
+GitHub collaboration uses independent, 20-second bounded GraphQL reads per item kind. It pages at most 1,000 open items and retains the 100 most recently updated closed/merged items, with explicit coverage flags and exact open totals. Missing items never prove closure. The service retains omitted observed items until both explicit reading and Card review have consumed them; the window marks their current state as unverified. Per-kind failed/skipped lookups retain a marked `last_success` only for the same remote; retrieval times and failures stay outside semantic reading/freshness evidence. Observed semantic items are saved in the Card basis; `github_changed` is independent of the local repository fingerprint. `--no-ci` (alias `--offline`) skips all GitHub reads.
 
 Remote URL user-info is stripped before storing the remote list. Keep credentials out of facts and error payloads when extending external-command output handling.
 

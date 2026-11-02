@@ -62,6 +62,7 @@ Write new or revised card and brief content in the report_language supplied by t
 | "good" / "gut", "later" / "später", "Reject" / "Quatsch", "answer" / "antworten", "done" / "abgehakt" | `feedback set`; values `up`, `later`, `down`, `answered`, `done` |
 | "Ideas" / "Ideen", "Recommendations" / "Empfehlungen" | `proposals --category idea` / `proposals --category recommendation`; omit the filter for both; `ideas list/add/update/remove` manages the user's own ideas |
 | Idea "In progress" / "In Umsetzung", "Implemented" / "Umgesetzt", "Archive" / "Archivieren", "Restore" / "Zurückholen" | `ideas status <item-id>` reads the status and revision; set `in_progress`, `implemented`, `archived` or `restore` with that revision; see `references/cli.md` under "Owner decisions" |
+| "Pull requests", "Issues", "reported bugs" / "gemeldete Bugs" | `facts show <project-id>` reads saved GitHub evidence; `facts refresh <project-id>` updates it |
 | "Statistics" / "Statistik" | `statistics --project <project-id>`; omit the project for the portfolio, use `--from` and `--until` for dates |
 | "Change history" / "Änderungsverlauf" | `history list`, `history show <event-id>`; `card compare` / `portfolio compare` compare saved versions; see `references/cli.md` |
 | "Task" / "Auftrag", "assigned" / "zugewiesen", "Review result" / "Ergebnis prüfen" | `tasks list`, `tasks create`, `tasks report`, `tasks confirm` |

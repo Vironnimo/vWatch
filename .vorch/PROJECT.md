@@ -8,7 +8,7 @@ The installed folder contains `vWatch.exe`, `vWatch-UI.exe`, `data/` and `skill/
 
 ## Architecture
 
-**Stack:** Rust 2021, pinned toolchain 1.97.1; Tauri 2.12.0 with a static vanilla JavaScript/HTML/CSS frontend and no frontend build step. `Cargo.lock` pins rusqlite 0.40.2 (bundled SQLite), Tokei 15.0.0, Clap 4.6.7, Serde 1.0.229, serde_json 1.0.151 and Chrono 0.4.45. Node 24.15.0 runs the UI tests; Python 3.14.4 runs the dependency-free development tools. Git is required; `gh` is optional for CI measurements. Windows 11 supplies WebView2.
+**Stack:** Rust 2021, pinned toolchain 1.97.1; Tauri 2.12.0 with a static vanilla JavaScript/HTML/CSS frontend and no frontend build step. `Cargo.lock` pins rusqlite 0.40.2 (bundled SQLite), Tokei 15.0.0, Clap 4.6.7, Serde 1.0.229, serde_json 1.0.151 and Chrono 0.4.45. Node 24.15.0 runs the UI tests; Python 3.14.4 runs the dependency-free development tools. Git is required; `gh` is optional for GitHub CI, pull request and issue measurements. Windows 11 supplies WebView2.
 
 ```text
 src/main.rs -> cli_jobs / cli -> vWatch service
@@ -31,7 +31,7 @@ Use 1,000 physical lines as a soft source-file review threshold, not an automati
 
 **Consistency:** persisted identity survives renaming and relinking. Context Tokens and revision guards reject stale writes; Undo preserves later work. SQLite transactions and history triggers keep current state and its journal consistent (persistence map).
 
-**Privacy:** local state stays on this machine; the only application network operation is optional `gh` CI measurement. Documents and history must not contain credentials. Usage metadata excludes argument values and document content; saved recovery files can contain private data (agent-interface map).
+**Privacy:** local state stays on this machine; the only application network operation is optional `gh` GitHub CI, pull request and issue measurement. Documents and history must not contain credentials. Usage metadata excludes argument values and document content; saved recovery files can contain private data (agent-interface map).
 
 ## Domain Maps
 

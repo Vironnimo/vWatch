@@ -12,7 +12,9 @@ use chrono::{DateTime, Datelike, Local, NaiveDate, Utc};
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 
+mod github;
 mod process;
+pub(crate) use github::basis as github_basis;
 mod statistics;
 mod working_tree;
 
@@ -548,7 +550,13 @@ fn collect_at_checkpoint(
     // The CI state comes over the network; it is read while the local measurements run.
     let ci = with_ci.then(|| {
         let (repo, remotes, branch) = (repo.to_owned(), remotes.clone(), branch.clone());
-        std::thread::spawn(move || ci(&repo, &remotes, branch.as_deref()))
+        std::thread::spawn(move || {
+            std::thread::scope(|scope| {
+                let collaboration = scope.spawn(|| github::collect(&repo, &remotes));
+                let ci = ci(&repo, &remotes, branch.as_deref());
+                (ci, collaboration.join().expect("GitHub collection"))
+            })
+        })
     });
     let (upstream, ahead, behind, unpushed_since) = upstream(repo);
     let newest_local = dirty
@@ -597,11 +605,11 @@ fn collect_at_checkpoint(
         unchanged,
         &files,
     );
-    let ci = match ci {
+    let (ci, github) = match ci {
         Some(lookup) => lookup
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-        None => json!({"state": "skipped"}),
+        None => (json!({"state": "skipped"}), github::skipped(&remotes)),
     };
     let mut measured = json!({
         "ok": true, "is_git": true, "head": head, "branch": branch,
@@ -615,7 +623,7 @@ fn collect_at_checkpoint(
         "release": release,
         "night": night,
         "collisions": collisions,
-        "ci": ci,
+        "ci": ci, "github": github,
         "docs_mtime": docs_mtime,
         "last_work": last_work,
         "code": code,
@@ -706,10 +714,15 @@ pub fn basis(facts: &Value) -> Value {
         .map(|item| &item["head"])
         .filter(|h| h.is_string())
         .collect();
-    json!({
+    let mut basis = json!({
         "commits": facts["head"], "uncommitted": uncommitted, "unpushed": facts["ahead"],
         "docs": facts["docs_mtime"], "side_branches": side_heads, "readable": facts["ok"],
-    })
+    });
+    let github = github_basis(&facts["github"]);
+    if github.get("issues").is_some() || github.get("pull_requests").is_some() {
+        basis["github"] = github;
+    }
+    basis
 }
 
 /// The names of the basis parts that differ between two measurements.

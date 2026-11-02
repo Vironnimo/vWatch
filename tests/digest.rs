@@ -14,6 +14,175 @@ fn acknowledge(svc: &vwatch::VWatch) {
         .unwrap();
 }
 
+#[test]
+fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() {
+    use std::sync::{Arc, Mutex};
+    let tmp = tempfile::tempdir().unwrap();
+    let remote = Arc::new(Mutex::new(
+        json!({"state":"ok","repo":"o/r","url":"https://github.com/o/r",
+        "issues":{"state":"ok","total_open":0,"open_complete":true,"closed_complete":true,"items":[]},
+        "pull_requests":{"state":"ok","total_open":0,"open_complete":true,"closed_complete":true,"items":[]}}),
+    ));
+    let observed = remote.clone();
+    let store = vwatch::store::Store::open(&tmp.path().join("vwatch.db")).unwrap();
+    let now = chrono::DateTime::parse_from_rfc3339("2026-09-30T08:00:00Z")
+        .unwrap()
+        .to_utc();
+    let time = Arc::new(Mutex::new(now));
+    let tick = time.clone();
+    let svc = vwatch::VWatch::with_parts(
+        store,
+        Box::new(move || *tick.lock().unwrap()),
+        Box::new(move |_, _, _, _| {
+            let mut facts = common::measured_facts(1);
+            facts["github"] = observed.lock().unwrap().clone();
+            facts
+        }),
+    );
+    let repo = tmp.path().join("demo");
+    std::fs::create_dir(&repo).unwrap();
+    svc.add_project(repo.to_str().unwrap(), None, None).unwrap();
+    svc.put_card("demo", common::card(), false, false).unwrap();
+    acknowledge(&svc);
+    let viewed = changes(&svc);
+    let mut item = json!({"number":12,"title":"Export broken","state":"open","url":"https://github.com/o/r/issues/12",
+        "updated_at":"2026-09-30T08:01:00Z","is_bug":true});
+    remote.lock().unwrap()["issues"]["items"] = json!([item]);
+    remote.lock().unwrap()["issues"]["total_open"] = json!(1);
+    let due = svc.due(14, true).unwrap();
+    assert_eq!(due["projects"][0]["reason"], "github_changed");
+    assert_eq!(
+        svc.state(false).unwrap()["projects"][0]["card_outdated"],
+        true
+    );
+    assert_eq!(
+        svc.context("demo").unwrap()["facts"]["github"]["issues"]["total_open"],
+        1
+    );
+    assert_eq!(
+        svc.portfolio_context(&[]).unwrap()["projects"][0]["facts"]["github"]["issues"]
+            ["total_open"],
+        1
+    );
+    assert_eq!(
+        svc.mark_changes_read(viewed["token"].as_str().unwrap())
+            .unwrap_err()
+            .code,
+        "stale_changes"
+    );
+    let state = svc.state(true).unwrap();
+    assert_eq!(state["projects"][0]["github_unread"], true);
+    assert_eq!(state["projects"][0]["card_unread"], false);
+    assert_eq!(
+        state["changes"]["entries"][0]["target"],
+        json!({"section":"github","url":item["url"],"number":12,"kind":"issues"})
+    );
+    acknowledge(&svc);
+    svc.put_card("demo", common::card(), false, false).unwrap();
+    assert!(svc.due(14, false).unwrap()["projects"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let context = svc.context("demo").unwrap()["context_token"].clone();
+    let sample_count = svc.facts_history("demo").unwrap()["samples"]
+        .as_array()
+        .unwrap()
+        .len();
+    *time.lock().unwrap() += Duration::minutes(1);
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(
+        svc.context("demo").unwrap()["context_token"],
+        context,
+        "An identical later refresh preserves an Agent's pending context"
+    );
+    assert_eq!(
+        svc.facts_history("demo").unwrap()["samples"]
+            .as_array()
+            .unwrap()
+            .len(),
+        sample_count,
+        "An identical same-day refresh does not duplicate GitHub history"
+    );
+    let saved = remote.lock().unwrap().clone();
+    *remote.lock().unwrap() = json!({"state":"unknown","repo":"o/r","issues":{"state":"unknown"},"pull_requests":{"state":"unknown"}});
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(changes(&svc)["total"], 0);
+    assert!(svc.due(14, false).unwrap()["projects"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        svc.store().facts("demo").unwrap().unwrap().data["github"]["issues"]["last_success"]
+            ["total_open"],
+        1
+    );
+    // A second failed refresh cannot drop the last known evidence.
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(changes(&svc)["total"], 0);
+    *remote.lock().unwrap() = saved;
+    item["state"] = json!("closed");
+    remote.lock().unwrap()["issues"]["items"] = json!([item]);
+    remote.lock().unwrap()["issues"]["total_open"] = json!(0);
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(changes(&svc)["entries"][0]["kind"], "resolved");
+    assert_eq!(
+        changes(&svc)["entries"][0]["title_prefix"],
+        "GitHub item closed"
+    );
+    acknowledge(&svc);
+    let stable = changes(&svc);
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(
+        changes(&svc),
+        stable,
+        "Retrieval metadata never changes the read token"
+    );
+    // A comment on a previously closed issue is an update, not another closure.
+    item["comments"] = json!(1);
+    remote.lock().unwrap()["issues"]["items"] = json!([item]);
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(
+        changes(&svc)["entries"][0]["title_prefix"],
+        "GitHub item updated"
+    );
+    assert_eq!(changes(&svc)["entries"][0]["kind"], "new");
+    acknowledge(&svc);
+    svc.put_card("demo", common::card(), false, false).unwrap();
+    // A new observed item in a capped list still needs review and remains unread.
+    item["number"] = json!(13);
+    item["state"] = json!("open");
+    remote.lock().unwrap()["issues"]["items"] = json!([item]);
+    remote.lock().unwrap()["issues"]["total_open"] = json!(1001);
+    remote.lock().unwrap()["issues"]["open_complete"] = json!(false);
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(changes(&svc)["total"], 1);
+    assert_eq!(
+        svc.due(14, false).unwrap()["projects"][0]["reason"],
+        "github_changed"
+    );
+    // Missing entries in a capped snapshot are not evidence of closure, and cannot erase unread evidence.
+    remote.lock().unwrap()["issues"]["items"] = json!([]);
+    remote.lock().unwrap()["issues"]["open_complete"] = json!(false);
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(changes(&svc)["total"], 1);
+    assert_eq!(
+        changes(&svc)["entries"][0]["title_prefix"],
+        "New GitHub item"
+    );
+    assert_eq!(
+        svc.due(14, false).unwrap()["projects"][0]["reason"],
+        "github_changed"
+    );
+    acknowledge(&svc);
+    svc.put_card("demo", common::card(), false, false).unwrap();
+    svc.refresh_facts(None, true).unwrap();
+    assert_eq!(changes(&svc)["total"], 0);
+    assert!(svc.due(14, false).unwrap()["projects"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
 fn titles(digest: &Value, kind: &str) -> Vec<String> {
     digest["entries"]
         .as_array()

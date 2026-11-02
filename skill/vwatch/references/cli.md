@@ -195,7 +195,7 @@ Portfolio due reasons are `missing`, `new_day`, `owner_idea`, `new_fields`, `car
 
 Failed remote, branch, worktree or overnight Git reads make the measurement unsuccessful. Their missing values are unknown, including overnight commits and line counts; an empty successful result is measured zero.
 
-`facts show <project-id>` reads stored facts. `facts refresh <project-id> ...` measures named projects; omit IDs for all. `--no-ci` skips the GitHub CI lookup. Refresh results identify success, error and changed state per project. A failed measurement is not evidence of a clean repository.
+`facts show <project-id>` reads stored facts. `facts refresh <project-id> ...` measures named projects; omit IDs for all. `--no-ci` (alias `--offline`) skips GitHub CI, pull requests and issues. Refresh results identify success, error and changed state per project. A failed measurement is not evidence of a clean repository. `facts.github` reports independent pull request and issue states, open counts and item details; `last_success` is older evidence after an unavailable or skipped lookup. `open_complete` and `closed_complete` identify bounded lists: up to 1,000 open and 100 recently updated closed/merged items per kind. `retained_items` keeps earlier observations pending explicit reading or Card review; their current provider state was not observed. Missing items do not prove closure. `github_changed` makes a Card due when observed GitHub evidence changes without a local Git change.
 
 The measurements cover:
 
