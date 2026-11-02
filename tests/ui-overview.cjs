@@ -2,14 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { app, fixture } = require('./ui-helpers.cjs');
 
-const expose = `Object.assign(ui, { blockAttention, blockChanges, blockProjects, blockSafety, renderHandover, renderBoard,
+const expose = `Object.assign(ui, { blockAttention, blockChanges, blockProjects, blockSafety, renderHandover, renderBoard, projectPageHtml,
   signals, openTaskResult, searchEntries, pickResult,
   search: query => { searchQ = query; return searchResults(); },
 });`;
 const facts = extra => ({ is_git: true, has_remote: true, remotes: [{ name: 'origin', url: 'https://example.test/repository' }], ahead: 0,
   dirty: { files: 0 }, branches: { unmerged: [] }, worktrees: { count: 0 }, ci: { state: 'green' }, ...extra });
 const task = (id, status, projects = ['sample']) => ({ id, status, projects, source_id: `source:${id}`, title: `Task ${id}`, revision: 1 });
-const countUnread = html => (html.match(/class="pill new">ungelesen</g) || []).length;
+const countUnread = html => (html.match(/class="(?:pill new">ungelesen|mark new" title="ungelesen")/g) || []).length;
 const fold = (a, id, open) => a.dispatch('toggle', { target: { dataset: { fold: id }, open } });
 
 test('Today presents owner decisions and waiting work before suggestions and changes without project statistics', async () => {
@@ -34,7 +34,7 @@ test('Today presents owner decisions and waiting work before suggestions and cha
   assert.doesNotMatch(html, /data-nav=|overview-links/);
 });
 
-test('Projects preserve the project voice and factual headline and leave statistics in detail views', async () => {
+test('Projects lead with the factual headline and keep the project voice on its page', async () => {
   const a = await app(undefined, expose), p = a.state.projects[0];
   a.state.prefs.style = 'board';
   p.card.personality = 'I finally understand my exported files';
@@ -43,8 +43,9 @@ test('Projects preserve the project voice and factual headline and leave statist
   p.facts = facts({ weekly: [0, 2, 5] });
   await a.ui.load(false);
   const html = a.node('#view').innerHTML;
-  assert.match(html, /I finally understand my exported files/);
-  assert.match(html, /Import and export now share the same format/);
+  assert.match(html, /class="project-row"[^]*Import and export now share the same format/);
+  assert.doesNotMatch(html, /I finally understand my exported files/);
+  assert.match(a.ui.projectPageHtml(p), /I finally understand my exported files/);
   assert.doesNotMatch(html, /class="spark"|class="prog"|87 %|data-mod="pulse"|data-mod="kpis"/);
   assert.match(html, /<details class="reference-fold" data-fold="history">/);
   assert.match(html, /<details class="reference-fold" data-fold="facts">/);

@@ -222,6 +222,7 @@ export default {
   "add to a Project": "in Projekt einbauen",
   "rather not": "lieber nicht",
   "Save your own idea": "Eigene Idee festhalten",
+  "Own idea": "Eigene Idee",
   "What would you like to build or improve?": "Was würdest du gern bauen oder verbessern?",
   "New idea": "Neue Idee",
   "Save idea": "Festhalten",

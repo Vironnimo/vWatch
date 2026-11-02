@@ -191,19 +191,19 @@ const byAttention = list => [...list].sort((a, b) => risk(b) - risk(a) || (lastW
 function blockProjects() {
   const list = byAttention(visible());
   if (!list.length) return '';
-  const tile = p => {
+  const row = p => {
     const c = p.card, waiting = c ? openQs(c).length : 0;
-    const fresh = projectUnread(p) ? `<span class="pill new">${tr("unread")}</span>` : '';
+    const fresh = projectUnread(p) ? `<span class="mark new" title="${tr("unread")}"></span>` : '';
     const tasks = projectTasks(p), blocked = tasks.filter(t => t.status === 'blocked').length, review = tasks.filter(t => t.status === 'review').length;
-    return `<button class="tile" type="button" data-open="${esc(p.id)}">
-      <div class="h"><span class="name">${dot(p.id)}${esc(p.name)}</span><span class="pills">${fresh}${p.status !== 'active' ? `<span class="pill unknown">${esc(STATUS[p.status])}</span>` : phasePill(p)}</span></div>
-      ${c ? `<p class="project-headline">${esc(c.headline)}</p>${c.personality ? `<p class="voice">„${esc(c.personality)}“</p>` : ''}` : `<p class="voice faint">${tr("No assessment yet. The next Agent Run will write it.")}</p>`}
+    return `<button class="project-row" type="button" data-open="${esc(p.id)}">
+      <span class="h">${dot(p.id)}<span class="name">${esc(p.name)}${fresh}</span>${p.status !== 'active' ? `<span class="pill unknown">${esc(STATUS[p.status])}</span>` : phasePill(p)}</span>
+      ${cardFreshness(p)}
+      <span class="state">${c && c.headline ? esc(c.headline) : `<span class="faint">${tr("No assessment yet. The next Agent Run will write it.")}</span>`}</span>
       ${goalLine(p)}
-      <div class="badges">${blocked ? `<span class="tag ask">${tr("{0} blocked", blocked)}</span>` : ''}${review ? `<span class="tag ask">${tr("{0} for review", review)}</span>` : ''}${waiting ? `<span class="tag ask">${waiting} ${waiting === 1 ? tr("Decision") : tr("Decisions")}</span>` : ''}${safety(p).ci === 'red' ? `<span class="tag bad">${tr("CI failed")}</span>` : ''}</div>
-      <div class="tfoot">${cardFreshness(p)}</div>
+      <span class="signals">${blocked ? `<span class="tag ask">${tr("{0} blocked", blocked)}</span>` : ''}${review ? `<span class="tag ask">${tr("{0} for review", review)}</span>` : ''}${waiting ? `<span class="tag ask">${waiting} ${waiting === 1 ? tr("Decision") : tr("Decisions")}</span>` : ''}${safety(p).ci === 'red' ? `<span class="tag bad">${tr("CI failed")}</span>` : ''}</span>
     </button>`;
   };
-  return mod('projects', tr("Your Projects"), null, `<div class="tiles">${list.map(tile).join('')}</div>`);
+  return mod('projects', tr("Your Projects"), null, `<div class="project-rows">${list.map(row).join('')}</div>`);
 }
 
 // one question: answer it or mark it done; answered ones show the reply until the next card

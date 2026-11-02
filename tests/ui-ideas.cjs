@@ -369,7 +369,7 @@ test('the idea round rates only new ideas one at a time, carries an optional rea
   a.state.projects[0].suggestion_first_seen = { one: '2026-10-07T09:00:00Z', two: '2026-10-06T09:00:00Z', three: '2026-10-05T09:00:00Z', four: '2026-10-04T09:00:00Z' };
   a.state.feedback.rated = { value: 'down' };
   await a.ui.load(false);
-  assert.match(a.node('#view').innerHTML, /data-iround-start>4 neue Ideen nacheinander bewerten/);
+  assert.match(a.node('#view').innerHTML, /data-iround-start[^>]*>4 neue Ideen nacheinander bewerten/);
   assert.match(a.node('.switch [data-style="ideas"]').innerHTML, /class="nav-count"[^>]*>4</);
   a.ui.startIdeaRound();
   assert.match(a.node('#round-root').innerHTML, /Title one[^]*Why one/);
