@@ -1,8 +1,7 @@
 //! The vWatch window: a Tauri shell around `ui/` that reaches the service through commands.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -12,7 +11,7 @@ use crate::service::{VWatch, VWatchError};
 use crate::system;
 
 struct AppState {
-    service: Arc<VWatch>,
+    service: Arc<OnceLock<Result<VWatch, VWatchError>>>,
     /// Counts the window's own write commands, which the database's data
     /// version does not see.
     writes: Arc<AtomicU64>,
@@ -45,10 +44,12 @@ where
     F: FnOnce(&VWatch) -> Result<Value, VWatchError> + Send + 'static,
 {
     let svc = state.service.clone();
-    tauri::async_runtime::spawn_blocking(move || f(&svc))
-        .await
-        .map_err(internal)?
-        .map_err(|e| e.to_json())
+    tauri::async_runtime::spawn_blocking(move || match svc.wait() {
+        Ok(service) => f(service).map_err(|e| e.to_json()),
+        Err(error) => Err(error.to_json()),
+    })
+    .await
+    .map_err(internal)?
 }
 
 /// Run a write command. Afterwards the window's version changes even when the
@@ -402,12 +403,6 @@ async fn data_version(app: State<'_, AppState>) -> Reply {
     .await
 }
 
-/// The page calls this after its first render, so the window never shows a blank frame.
-#[tauri::command(rename_all = "snake_case")]
-fn ready(app: AppHandle) {
-    show_main(&app);
-}
-
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -416,22 +411,26 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+fn window_background() -> tauri::window::Color {
+    // Match --bg in ui/app.css while the WebView is starting.
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        let dark = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
+            .is_ok_and(|light| light == 0);
+        if dark {
+            return tauri::window::Color(21, 19, 15, 255);
+        }
+    }
+    tauri::window::Color(244, 242, 238, 255)
+}
+
 pub fn run() {
     let data = system::data_dir();
     let db = system::db_path(&data);
-    let service = match VWatch::open(&db) {
-        Ok(service) => service,
-        Err(error) => {
-            startup_error(&format!(
-                "Cannot open the vWatch database at {}.\n\n{}\n{}",
-                db.display(),
-                error.message,
-                error.hint.unwrap_or_default()
-            ));
-            return;
-        }
-    };
-    let _ = system::export_skill();
+    let service = Arc::new(OnceLock::new());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -439,7 +438,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
-            service: Arc::new(service),
+            service: service.clone(),
             writes: Arc::new(AtomicU64::new(0)),
         })
         .invoke_handler(tauri::generate_handler![
@@ -477,28 +476,39 @@ pub fn run() {
             set_autostart,
             set_agent_access,
             open_external,
-            data_version,
-            ready
+            data_version
         ])
         .setup(move |app| {
+            // Initialize alongside the WebView, without delaying the native window.
+            // Commands wait on a blocking worker; the UI thread stays responsive.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let result = VWatch::open(&db);
+                let failure = result.as_ref().err().map(|error| {
+                    format!(
+                        "Cannot open the vWatch database at {}.\n\n{}\n{}",
+                        db.display(),
+                        error.message,
+                        error.hint.as_deref().unwrap_or_default()
+                    )
+                });
+                let _ = service.set(result);
+                if let Some(message) = failure {
+                    startup_error(&message);
+                    handle.exit(1);
+                    return;
+                }
+                let _ = system::export_skill();
+            });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("vWatch")
                 .inner_size(1280.0, 880.0)
                 .min_inner_size(720.0, 520.0)
                 .center()
-                .visible(false)
+                .visible(true)
+                .background_color(window_background())
                 .data_directory(data.join("webview"))
                 .build()?;
-            // Show the window even if the page never reports ready.
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(4));
-                if let Some(w) = handle.get_webview_window("main") {
-                    if !w.is_visible().unwrap_or(true) {
-                        let _ = w.show();
-                    }
-                }
-            });
             Ok(())
         })
         .run(tauri::generate_context!())

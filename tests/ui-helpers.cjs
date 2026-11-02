@@ -70,7 +70,7 @@ function fixture() {
   };
 }
 
-async function app(invoke = () => ({}), extraExpose = '') {
+async function app(invoke = () => ({}), extraExpose = '', options = {}) {
   const state = fixture(), nodes = new Map(), events = new Map(), calls = [], copied = [];
   let document;
   const node = selector => {
@@ -104,7 +104,7 @@ async function app(invoke = () => ({}), extraExpose = '') {
   });
   await loadModules(context);
   vm.runInContext(`with (__fixtureScope) { ${expose + extraExpose} }`, context, { filename: 'ui-test-accessors' });
-  await context.ui.load(false);
+  if (!options.skipInitialLoad) await context.ui.load(false);
   return { ui: context.ui, state, node, calls, copied, document, dispatch: (type, event) => {
     for (const handler of events.get(type) || []) handler(event);
   } };

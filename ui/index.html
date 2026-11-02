@@ -9,7 +9,7 @@
 </head>
 <body>
 <div class="wrap">
-  <header class="top">
+  <header class="top" inert>
     <div class="brand"><img class="brand-mark" src="icons/mark.png" width="30" height="30" alt=""><h1>vWatch</h1><span class="date" id="date"></span></div>
     <div class="tools">
       <span class="fresh" id="fresh"></span>
@@ -32,7 +32,7 @@
       <button data-style="statistics" aria-pressed="false" type="button" data-i18n="Statistics">Statistics</button>
     </nav>
   </header>
-  <main id="view"><p class="muted" style="margin-top:40px" data-i18n="Loading …">Loading …</p></main>
+  <main id="view" aria-busy="true"><p class="muted" style="margin-top:40px" data-i18n="Loading …">Loading …</p></main>
   <footer id="foot" class="pagefoot"></footer>
 </div>
 <div id="panel-root"></div>

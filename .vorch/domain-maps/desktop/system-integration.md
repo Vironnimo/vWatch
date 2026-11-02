@@ -16,9 +16,9 @@ The settings response supplies the exported Skill path and a vBot install comman
 
 ## Window lifecycle
 
-A database-open failure shows a native error dialog with the selected database path and service recovery message before exiting, including before a WebView is available.
+A database-open failure shows a native error dialog with the selected database path and service recovery message before exiting, independently of page readiness.
 
-`src/bin/vwatch-ui.rs` selects the Windows GUI subsystem and calls `app::run`. The adapter opens the service, exports the Skill and creates a hidden Tauri WebView using the selected data folder's `webview/` cache. The page's `ready` call shows the rendered window; a timed fallback avoids leaving the application invisible after a page failure. The single-instance plugin focuses the existing window rather than processing console commands there.
+`src/bin/vwatch-ui.rs` selects the Windows GUI subsystem and calls `app::run`. The native window is visible as soon as it is created, with a background matching the Windows app theme and the page. The service opens on a blocking worker alongside WebView startup; commands await that shared result off the UI thread. Skill export follows service initialization without gating page reads. The WebView uses the selected data folder's `webview/` cache. The page shows its loading state with controls inert until the first successful render; failed reads remain visible and retry automatically. Window visibility never depends on a page callback or timer. The single-instance plugin focuses the existing window before opening another database or exporting the Skill.
 
 ## Windows integration
 

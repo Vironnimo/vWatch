@@ -216,12 +216,34 @@ test('a failed live state read preserves the page and retries the same database 
 });
 
 test('a failed first state read recovers automatically without a restart or database change', async () => {
-  const a = await app(undefined, recoveryExpose + 'ui.failNextRead();');
+  const pending = deferred();
+  const a = await app(undefined, recoveryExpose + `
+    const originalInvoke = window.__TAURI__.core.invoke;
+    Object.assign(ui, {
+      readWith: handler => { window.__TAURI__.core.invoke = (command, args) => command === 'state' ? handler() : originalInvoke(command, args); },
+      resumeReads: () => { window.__TAURI__.core.invoke = originalInvoke; },
+    });
+  `, { skipInitialLoad: true });
+  a.ui.readWith(() => pending.promise);
+  const loading = a.ui.load(false);
+  assert.equal(a.node('.top').inert, true);
+  assert.equal(a.node('#view').attributes['aria-busy'], 'true');
+  a.dispatch('keydown', { key: 'k', ctrlKey: true, preventDefault() {} });
+  a.dispatch('click', { target: { closest: selector => selector === '[data-open-settings]' ? {} : null } });
+  assert.equal(a.node('#search-root').innerHTML, '');
+  assert.equal(a.node('#panel-root').innerHTML, '');
+  pending.reject(new Error('Temporary read failure'));
+  await loading;
   assert.match(a.node('#view').innerHTML, /Temporary read failure/);
+  assert.equal(a.node('.top').inert, true);
+  assert.equal(a.node('#view').attributes['aria-busy'], 'false');
+  a.ui.resumeReads();
   a.ui.advanceClock();
   await a.ui.watch();
   assert.doesNotMatch(a.node('#view').innerHTML, /Temporary read failure/);
   assert.match(a.node('#view').innerHTML, /Sample/);
+  assert.equal(a.node('.top').inert, false);
+  assert.equal(a.node('#view').attributes['aria-busy'], 'false');
 });
 
 test('legacy effort estimates stay invisible while recommendations and task actions remain usable', async () => {
