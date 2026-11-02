@@ -5,6 +5,7 @@ import { TASK_STATUS, taskBtn, trackedTask } from './handoff.js';
 import { $, TYPE, byId, dot, esc, fmtDate, foldAttrs, mod, plink, visible } from './presentation.js';
 
 const expanded = { ideas: false };
+let ideaAddOpen = false; // the own-idea field appears only when the owner asks for it
 
 let ideaDraft = '';
 const ownerIdeaDrafts = new Map();
@@ -148,10 +149,6 @@ function renderIdeas() {
     return `<button class="idea-category" type="button" data-idea-category="${key}" aria-pressed="${ideaCategory === key}" aria-controls="idea-collection">${title}${fresh ? ` <span>${tr("{0} new", fresh)}</span>` : ''}</button>`;
   }).join('');
   const freshCount = entries.filter(e => ideaBucket(e) === 'new').length;
-  const tabs = Object.entries(IDEA_FILTERS).map(([filter, label]) => {
-    const count = filter === 'all' ? entries.length : entries.filter(e => ideaBucket(e) === filter).length;
-    return `<button class="idea-filter" type="button" data-idea-filter="${filter}" aria-pressed="${ideaFilter === filter}" aria-controls="idea-collection">${label} <span>${count}</span></button>`;
-  }).join('');
   const descriptions = {
     new: tr("Awaiting a decision or back after “Later”. Newest first by first appearance."),
     up: tr("Liked by you. A Task is created when you explicitly assign it."),
@@ -162,9 +159,15 @@ function renderIdeas() {
     down: tr("Rejected by you. Agents are instructed not to propose these again."),
     all: isIdea ? tr("New features, better workflows, new apps and your own ideas. Newest first.") : tr("Concrete next steps, maintenance and safeguards. Newest first."),
   };
+  const tabs = Object.entries(IDEA_FILTERS).map(([filter, label]) => {
+    const count = filter === 'all' ? entries.length : entries.filter(e => ideaBucket(e) === filter).length;
+    return `<button class="idea-filter" type="button" data-idea-filter="${filter}" aria-pressed="${ideaFilter === filter}" aria-controls="idea-collection" title="${esc(descriptions[filter])}">${label} <span>${count}</span></button>`;
+  }).join('');
   const empty = { new: tr("No new {0} right now. Find retained proposals in the other filters.", label), up: tr("No proposals liked yet."), later: tr("No deferred proposals."), assigned: tr("No proposals in progress yet."), done: tr("No implemented proposals yet."), archived: tr("No archived proposals."), down: tr("No rejected proposals."), all: tr("No {0} yet.", label) };
   const roundLabel = freshCount === 1 ? tr("Rate new {0}", isIdea ? tr("Idea") : tr("Recommendation")) : tr("Rate {0} new {1} in sequence", freshCount, label);
-  return `<div class="ideas-page"><header class="ideas-heading"><h1>${tr("Ideas & recommendations")}</h1><nav class="idea-categories" aria-label="${tr("Proposal category")}">${categories}</nav><p>${isIdea ? tr("What your Projects could do in the future: new features, simpler workflows and new applications.") : tr("What makes sense now: concrete next steps, maintenance and safeguards.")}</p></header>${isIdea ? ideaAddForm() : ''}${freshCount ? `<div class="idea-round-start"><button class="btn primary" type="button" data-iround-start>${roundLabel}</button><span class="faint">${tr("Good, later or reject, one key each. Agents learn from your choices.")}</span></div>` : ''}<nav class="idea-filters" aria-label="${tr("Filter {0}", label)}">${tabs}</nav><p class="idea-filter-description">${descriptions[ideaFilter]}</p>${pinned.length ? `<section class="idea-pending"><h2>${tr("Open input")}</h2><div class="cards2">${pinned.map(ideaEntryCard).join('')}</div></section>` : ''}<div id="idea-collection" class="cards2">${matching.length ? matching.map(ideaEntryCard).join('') : `<p class="faint idea-empty">${empty[ideaFilter]}</p>`}</div></div>`;
+  const roundButton = freshCount ? `<button class="btn primary" type="button" data-iround-start title="${tr("Good, later or reject, one key each. Agents learn from your choices.")}">${roundLabel}</button>` : '';
+  const addButton = isIdea ? `<button class="btn" type="button" data-idea-add-toggle aria-expanded="${ideaAddOpen || !!ideaDraft.trim()}" aria-controls="idea-add-form">${tr("Own idea")}</button>` : '';
+  return `<div class="ideas-page"><header class="ideas-heading"><h1>${tr("Ideas & recommendations")}</h1><nav class="idea-categories" aria-label="${tr("Proposal category")}">${categories}</nav><div class="ideas-actions">${addButton}${roundButton}</div></header>${isIdea && (ideaAddOpen || ideaDraft.trim()) ? `<div id="idea-add-form">${ideaAddForm()}</div>` : ''}<nav class="idea-filters" aria-label="${tr("Filter {0}", label)}">${tabs}</nav>${pinned.length ? `<section class="idea-pending"><h2>${tr("Open input")}</h2><div class="cards2">${pinned.map(ideaEntryCard).join('')}</div></section>` : ''}<div id="idea-collection" class="cards2">${matching.length ? matching.map(ideaEntryCard).join('') : `<p class="faint idea-empty">${empty[ideaFilter]}</p>`}</div></div>`;
 }
 function setIdeaFilter(filter) {
   if (!Object.hasOwn(IDEA_FILTERS, filter)) return;
@@ -300,6 +303,7 @@ async function addIdea() {
   try {
     const result = await call('add_idea', { text });
     if (ideaDraft.trim() === text) ideaDraft = '';
+    ideaAddOpen = false;
     await load(false);
     if (Number.isInteger(result.id)) await openIdeaResult(`idea:${result.id}`);
     toast(result.already_exists ? tr("This idea was already saved.") : tr("Idea saved. The next Agent Run assesses it."));
@@ -321,6 +325,7 @@ async function removeIdea(id) {
 
 document.addEventListener('submit', e => { if (e.target.dataset?.ownerIdeaForm) { e.preventDefault(); saveOwnerIdea(Number(e.target.dataset.ownerIdeaForm)); } });
 function handleIdeaClick(e, t) {
+  if (t.closest('[data-idea-add-toggle]')) { ideaAddOpen = !ideaAddOpen; render(); $('[data-idea-add-toggle]')?.focus({ preventScroll: true }); return true; }
   const ideaTab = t.closest('[data-idea-filter]');
   if (ideaTab) { setIdeaFilter(ideaTab.dataset.ideaFilter); return true; }
   const ideaStatus = t.closest('[data-idea-status]');

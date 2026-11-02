@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { app, deferred } = require('./ui-helpers.cjs');
 
-const expose = `Object.assign(ui, { projectPageHtml, openProjectTarget, openDigestTarget, searchEntries, pickResult, openSearch, renderSearchResults, blockSpace,
+const expose = `Object.assign(ui, { projectPageHtml, openProjectTarget, openDigestTarget, searchEntries, pickResult, openSearch, renderSearchResults, blockSpace, jumpTo, projectTab: () => projectTab,
   search: query => { searchQ = query; return searchResults(); },
   ownerEditing: id => projectEditors.has(id),
   allRatings: () => showRated,
@@ -65,15 +65,24 @@ test('a project opens as a page beside the project list, with work, handbook and
   const view = a.node('#view').innerHTML, html = page(a);
   assert.match(view, /class="project-list"[^]*data-open="sample" aria-current="page"/);
   assert.match(view, /data-project-overview/);
-  assert.doesNotMatch(view, /class="tile"/);
+  assert.doesNotMatch(view, /class="project-row"/);
   assert.match(html, /A useful project/);
   assert.match(html, /I have something to say/);
   assert.ok(html.indexOf('Aktueller Stand') < html.indexOf('project-jump'));
   assert.ok(html.indexOf('Nächster Schritt') < html.indexOf('project-jump'));
   assert.ok(html.indexOf('Im Alltag') < html.indexOf('project-jump'));
   assert.match(html, /Runs every morning from the scheduler[^]*zuletzt genutzt 19\.10\.2026/);
+  // One part of the page is shown at a time; the tabs name the others.
   for (const key of ['work', 'handbook', 'history']) assert.match(html, new RegExp(`<section id="project-group-${key}" class="project-group"`));
-  assert.doesNotMatch(html, /<section id="project-group-[a-z]+"[^>]*hidden/);
+  assert.match(html, /<button type="button" role="tab" data-jump="work" aria-pressed="true"/);
+  for (const key of ['handbook', 'history']) assert.match(html, new RegExp(`<section id="project-group-${key}"[^>]* hidden`));
+  assert.doesNotMatch(html, /<section id="project-group-work"[^>]* hidden/);
+  for (const key of ['work', 'handbook', 'history']) a.node(`#project-group-${key}`).scrollIntoView = () => {};
+  a.ui.jumpTo('handbook');
+  assert.equal(a.ui.projectTab(), 'handbook');
+  assert.equal(a.node('#project-group-handbook').hidden, false);
+  assert.equal(a.node('#project-group-work').hidden, true);
+  assert.equal(a.node('.project-jump [data-jump="handbook"]').attributes['aria-pressed'], 'true');
   assert.match(html, /id="project-owner-fields" hidden/);
   assert.match(html, /Status und Ziel bearbeiten/);
   assert.match(group(html, 'history'), /Agent-Einschätzung: 72 %/);
@@ -99,7 +108,7 @@ test('owner fields stay open across refresh without losing drafts, and the overv
   await a.ui.load(false);
   assert.equal(a.calls.filter(c => c.command === 'open_project').length, visits, 'a refresh is not a visit');
   click(a, '[data-project-overview]');
-  assert.match(a.node('#view').innerHTML, /class="tile"/);
+  assert.match(a.node('#view').innerHTML, /class="project-row"/);
   assert.doesNotMatch(a.node('#view').innerHTML, /id="project-page"/);
   a.ui.openProject('sample');
   a.dispatch('keydown', { key: 'Escape', preventDefault() {}, target: { id: '', dataset: {}, closest: () => null } });
@@ -327,6 +336,6 @@ test('an older stored Handbuch preference opens Projects without rewriting the p
   const a = await app(undefined, expose);
   a.state.prefs.style = 'handbook';
   await a.ui.load(false);
-  assert.match(a.node('#view').innerHTML, /class="tile"/);
+  assert.match(a.node('#view').innerHTML, /class="project-row"/);
   assert.equal(a.calls.filter(c => c.command === 'set_pref').length, 0);
 });
