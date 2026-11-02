@@ -14,7 +14,6 @@ let S = null;           // state from the app core
 let lastVersion = null; // data_version of the state shown; the watch reloads when it moves on
 let loadSeq = 0, shownSeq = 0, loading = 0; // a state never replaces one requested later
 let loadRetryAt = 0;
-let shown = false;
 // Pending choices survive state reads, and settled choices survive reads that
 // were already in flight when the save completed.
 const prefWrites = new Map(), prefReadGuards = new Map();
@@ -62,6 +61,8 @@ function render() {
   renderTaskPreview();
   if (languageChanged) renderSearchLanguage();
   restoreInputFocus(focused);
+  $('.top').inert = false;
+  $('#view').setAttribute('aria-busy', 'false');
 }
 
 // ---------- calls into the app ----------
@@ -101,6 +102,7 @@ async function readState(visit) {
 async function load(visit) {
   const seq = ++loadSeq;
   loading++;
+  if (!S) { $('.top').inert = true; $('#view').setAttribute('aria-busy', 'true'); }
   try {
     const next = await call('state', { visit });
     acceptState(seq, next);
@@ -112,8 +114,10 @@ async function load(visit) {
       if (S) toast(`${tr("Refresh failed. The previous state remains visible; vWatch will retry.")} ` + errText(e));
       else $('#view').innerHTML = `<p class="note" style="margin-top:30px">${tr("vWatch could not load its data: {0}. It will retry automatically.", esc(errText(e)))}</p>`;
     }
-  } finally { loading--; }
-  if (!shown) { shown = true; call('ready').catch(() => {}); }
+  } finally {
+    loading--;
+    if (!S) $('#view').setAttribute('aria-busy', 'false');
+  }
 }
 const REFRESH_MS = 20 * 60 * 1000;
 let refreshing = false, lastRefresh = 0;
@@ -206,6 +210,7 @@ window.addEventListener('focus', () => { if (S && !typing()) load(true); });
 
 
 document.addEventListener('click', async e => {
+  if (!S) return;
   const t = e.target;
   const nav = t.closest('[data-nav]');
   if (nav) { await setPref('style', nav.dataset.nav); window.scrollTo(0, 0); return; }
@@ -233,6 +238,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('toggle', handleFoldToggle, true);
 document.addEventListener('keydown', e => {
+  if (!S) return;
   if (taskPreviewKey(e) || handleProjectKey(e) || handleIdeaKey(e) || handleRoundKey(e)
     || handleSearchKey(e) || handleSettingsKey(e) || handleFeedbackKey(e)) return;
   if (e.key === 'Escape') {
