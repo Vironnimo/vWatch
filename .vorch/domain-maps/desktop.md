@@ -21,6 +21,8 @@ Adding a document field requires its schema/default and guide in the owning doma
 
 ## Conventions
 
+Typography uses one scale: the six `--fs-*` sizes in `app.css` are the only font sizes. A new label, caption or heading takes the nearest existing step instead of introducing another value.
+
 Feature modules keep their transient state private and render HTML strings. Share named actions/read models through explicit imports; do not pass the whole page's state or functions as a feature context. The service snapshot `S` is replaced only by the entry point's acceptance logic. Use `esc` for stored text in markup. Keep unsent drafts, selected targets and open disclosures independently of generated DOM: a background reload rebuilds the page. Feature handlers delegate through document-level `data-*` targets; preserve modal precedence and their relationship to stable project and item IDs.
 
 The service owns project identity, ratings, task transitions, warning decisions and undo guards. A successful save followed by a failed refresh or clipboard write is still saved. Display that distinction and reload before retrying an uncertain mutation. Feature-specific interaction contracts are in `desktop/interactions.md`.
