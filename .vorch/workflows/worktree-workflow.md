@@ -10,7 +10,11 @@ From any checkout:
 python scripts/worktree.py create <task-name>
 ```
 
-It creates `.worktrees/<task-name>` on a new branch `codex/<task-name>` from `main`, runs the project's setup for a fresh checkout, and prints the absolute `path` (and the ports or data directory, where the project assigns them). A task name is lowercase letters, digits and hyphens.
+It creates `.worktrees/<task-name>` on a new branch `codex/<task-name>` from `main`, prepares an empty `.tmp/dev-instance`, runs the project's setup, and prints the absolute checkout, data and shared target paths. A task name is lowercase letters, digits and hyphens. Failed setup removes the checkout and branch when only disposable output was produced; changed source or unknown ignored data remain with an explicit cleanup error.
+
+Setup commands receive the task's `VWATCH_HOME`, overriding an inherited home so setup cannot accidentally target the installed instance.
+
+The checkout marker and a matching record under the primary checkout's `.worktrees/.state/` establish ownership. The record survives directory removal, so a failed branch deletion or interrupted cleanup can be retried without reconstructing Git metadata. Existing script-created checkouts are validated against their marker, registered branch and repository before receiving a record.
 
 ## Work inside the worktree
 
@@ -31,9 +35,11 @@ No user confirmation is needed. Use a generous shell timeout: the command waits 
 1. reports a conflict with `main` before touching anything;
 2. makes the merge commit (`--no-ff`) in a private landing checkout, where the commit hook checks it;
 3. fast-forwards `main` in the primary checkout to that commit, and remakes the merge when `main` moved meanwhile;
-4. removes the worktree and its branch only when no local or ignored data would be lost; otherwise it reports the successful merge and retains them for inspection.
+4. stops processes whose executable lives inside the verified task checkout, removes its disposable test data and generated output, removes the worktree, and deletes its merged branch.
 
-It runs no tests; complete suites run through the local verification workflow (`push-workflow.md`). If the checked merge did not reach main, main remains unchanged. Inspect a failed result before retrying; if only cleanup failed, the merge can already be saved. The default merge message is `chore(merge): <task-name>`.
+It runs no tests; complete suites run through the local verification workflow (`push-workflow.md`). If the checked merge did not reach main, main remains unchanged. Exit 0 requires complete cleanup. A landed merge with incomplete cleanup prints `status: merged` (or `already-merged`), `cleanup: pending` and a recovery command, and exits 1; do not merge the changes again by hand. Retry `delete <task-name>` from the primary checkout, including when the directory or branch has already gone. The default merge message is `chore(merge): <task-name>`.
+
+Disposable files are ignored files under `.tmp/`, `gen/` and `__pycache__/`. They include task-local test databases, WebView profiles, logs and generated schemas. Preserve any verification reports needed after the task outside the task checkout before merging. Other ignored data, modified or untracked source, and commits absent from `main` block normal cleanup. Directory links and embedded repositories always block recursive removal, including with `--force`.
 
 ## Conflicts
 
@@ -51,7 +57,11 @@ Then run the merge again. When the merge commit fails the commit hook, the repor
 python scripts/worktree.py delete <task-name>
 ```
 
-It refuses while the worktree has uncommitted changes, commits that `main` lacks, or ignored data (including scratch databases and logs). Inspect and preserve needed files before using `--force`, which explicitly discards them. Cleanup validates marker, branch, registered checkout and path boundaries and refuses directory links.
+It refuses while the worktree has uncommitted changes, commits that `main` lacks, or non-disposable ignored files. Inspect and preserve needed files before using `--force`, which explicitly discards them. Force never overrides ownership or directory-link checks. If Git metadata is already missing, normal recovery removes only the recorded marker and known generated leftovers; new source files are preserved rather than discovered through the enclosing repository.
+
+Windows cleanup retries transient locks and clears read-only attributes only on entries being removed. A failure while Git still registers the checkout stops removal; only verified deregistration allows normal cleanup to finish a partly removed directory. A shell can hold the final empty directory as its working directory. In that case the branch is removed, a hidden background helper waits up to five minutes for release, and the foreground command reports pending cleanup with exit 1. The helper checks directory identity and removes only that same empty directory; new files or a replacement directory are preserved. `delete` also remains a valid retry.
+
+Merge and full-check temporary checkouts have their own ownership records and OS locks. `create`, `merge`, `delete` and `push.py` reclaim recorded leftovers whose process has ended, skipping active locks. Unrecorded directories are never swept based on their names. Failure to remove an owned private checkout is an error, not a successful cleanup.
 
 ## Gotchas
 
@@ -62,8 +72,10 @@ It refuses while the worktree has uncommitted changes, commits that `main` lacks
 - **Uncommitted files are local.** Untracked plans and scratch files in a worktree are not visible in the primary checkout and disappear with the worktree.
 - **A leading `cd <primary checkout> && ` may be dropped.** Claude Code removes a leading `cd <session directory> && ` as redundant, comparing against the session's recorded directory, which can lag behind the shell's actual directory right after a `cd` into or out of a worktree; the rest of the command then runs where the shell already is. Use absolute paths and `git -C <path>`, and check with `pwd` when it matters.
 - **Never link folders between checkouts.** A junction or symlink from a worktree into another checkout (such as a shared `node_modules`) is followed by Git for Windows' `git worktree remove`, which deletes the target's contents. Each worktree installs its own dependencies.
-- **Run merge and delete from the primary checkout** (`python <primary>/scripts/worktree.py merge <name>` with the absolute path, or after changing there). Started from inside the worktree, the merge still lands, but on Windows the shell's handle on the directory can keep it from being removed; the command then says so, and `delete <name> --force` from the primary checkout finishes the cleanup.
+- **Prefer merge and delete from the primary checkout.** Windows may keep an emptied directory until the shell leaves it. Pending empty-directory cleanup is automatic after release, or can be retried with normal `delete`; it does not require `--force`.
 
 ## Codex-managed checkouts
 
-A checkout created and attached by Codex is owned by the app lifecycle. Use its archive tool after landing and preserving needed ignored files; do not register it with this script solely to delete it. During the first adoption, the checked landing helper can serialize and land its committed branch while the app retains cleanup ownership. Future script-created task checkouts follow the commands above.
+A checkout created and attached by Codex is owned by the app lifecycle. Use its archive tool after checked landing and preserving needed ignored files; do not register it with this script solely to delete it. Then delete only its fully merged task branch from the primary checkout. `worktree.py list` includes these external checkouts with `managed: False` and `cleanup: app-or-external`, so an empty script-owned list cannot hide them.
+
+Keep each task on its manager's complete lifecycle. An archive error leaves cleanup unfinished: recover it through the app and report any remaining checkout rather than silently concluding the task. Verify both `git worktree list` and the task branch before reporting completion. Script-created task checkouts use `create` -> `merge` (or `delete`) without an additional merge-only helper.

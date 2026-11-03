@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import check  # noqa: E402
 import commit_check  # noqa: E402
 import worktree  # noqa: E402
+import push  # noqa: E402
 import test as test_runner  # noqa: E402
 
 
@@ -50,9 +54,11 @@ class Development(unittest.TestCase):
         self.git("init", "-b", "main")
         self.git("config", "core.autocrlf", "false")
         self.git("config", "commit.gpgsign", "false")
-        (self.repo / ".gitignore").write_text(".tmp/\n.worktrees/\n.vorch-worktree\ntarget/\n", encoding="utf-8")
+        (self.repo / ".gitignore").write_text(
+            ".tmp/\n.worktrees/\n.vorch-worktree\ntarget/\ngen/\n__pycache__/\n.private/\n", encoding="utf-8")
         (self.repo / "scripts").mkdir()
-        for name in ("check.py", "commit_check.py", "domain_maps.py", "install.ps1"):
+        for name in ("check.py", "commit_check.py", "domain_maps.py", "install.ps1",
+                     "worktree.py", "_worktree_cleanup.py"):
             shutil.copy2(ROOT / "scripts" / name, self.repo / "scripts" / name)
         for name in (".python-version", ".node-version", "rust-toolchain.toml"):
             shutil.copy2(ROOT / name, self.repo / name)
@@ -157,9 +163,9 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
             self.assertIsNone(observed["build"])
             assert_copied_from(observed, package)
 
-    def test_delete_preserves_ignored_data_and_unmerged_commits(self):
+    def test_delete_preserves_non_disposable_data_and_unmerged_work(self):
         task = self.create()
-        data = task / ".tmp" / "vwatch.db"
+        data = task / ".private" / "vwatch.db"
         data.parent.mkdir()
         data.write_bytes(b"owner data")
         with self.assertRaises(worktree.WorktreeError):
@@ -172,8 +178,11 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
         with self.assertRaises(worktree.WorktreeError):
             worktree.delete(self.trees, argparse.Namespace(name="task", force=False))
         self.assertEqual(self.git("branch", "--show-current", cwd=task), "codex/task")
+        worktree.delete(self.trees, argparse.Namespace(name="task", force=True))
+        self.assertFalse(task.exists())
+        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
 
-    def test_landing_keeps_primary_edits_task_data_and_previous_runs(self):
+    def test_landing_cleans_test_data_and_branch_and_preserves_unrelated_work(self):
         task = self.create()
         old = self.repo / ".worktrees" / ".landing-task"
         old.mkdir()
@@ -183,14 +192,283 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
         self.git("commit", "-m", "test: task", cwd=task)
         (self.repo / "b.txt").write_text("unfinished owner work\n")
         data = task / ".tmp" / "vwatch.db"
-        data.parent.mkdir()
-        data.write_bytes(b"keep")
+        data.parent.mkdir(exist_ok=True)
+        data.write_bytes(b"disposable test data")
+        data.chmod(stat.S_IREAD)
+        generated = task / "gen" / "schemas" / "schema.json"
+        generated.parent.mkdir(parents=True)
+        generated.write_text("{}")
         result = worktree.merge(self.trees, argparse.Namespace(name="task", message=None, wait_timeout=1))
         self.assertEqual(result, 0)
         self.assertEqual((self.repo / "a.txt").read_text(), "task change\n")
         self.assertEqual((self.repo / "b.txt").read_text(), "unfinished owner work\n")
-        self.assertEqual(data.read_bytes(), b"keep")
+        self.assertFalse(task.exists())
+        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertFalse(self.trees.state_path(task).exists())
+        self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
         self.assertEqual((old / "retained.txt").read_text(), "previous run")
+
+    def test_cleanup_failure_is_visible_and_retry_finishes_after_checkout_is_gone(self):
+        task = self.create()
+        original_git = worktree.git
+
+        def fail_branch(*args, **kwargs):
+            if args[:2] == ("branch", "-d"):
+                return subprocess.CompletedProcess(args, 1, "", "branch is temporarily busy")
+            return original_git(*args, **kwargs)
+
+        with patch.object(worktree, "git", side_effect=fail_branch), redirect_stdout(io.StringIO()) as output:
+            result = worktree.merge(self.trees, argparse.Namespace(name="task", message=None, wait_timeout=1))
+        self.assertEqual(result, 1)
+        self.assertIn("cleanup: pending", output.getvalue())
+        self.assertFalse(task.exists())
+        self.assertTrue(self.trees.state_path(task).is_file())
+        self.assertNotEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertEqual(worktree.delete(self.trees, argparse.Namespace(name="task", force=False)), 0)
+        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertFalse(self.trees.state_path(task).exists())
+
+    def test_cleanup_finishes_only_after_confirmed_git_deregistration(self):
+        for deregistered in (False, True):
+            with self.subTest(deregistered=deregistered):
+                task = self.create()
+                data = task / ".tmp" / "log.txt"
+                data.write_text("test log")
+                original_git = worktree.git
+
+                def refuse_remove(*args, **kwargs):
+                    if args[:2] == ("worktree", "remove"):
+                        if deregistered:
+                            original_git(*args, **kwargs)
+                            data.parent.mkdir(parents=True)
+                            data.write_text("locked leftover")
+                        return subprocess.CompletedProcess(args, 1, "", "Fehler: Entfernung fehlgeschlagen")
+                    return original_git(*args, **kwargs)
+
+                with patch.object(worktree, "git", side_effect=refuse_remove):
+                    if deregistered:
+                        self.assertEqual(worktree.delete(self.trees, argparse.Namespace(name="task", force=False)), 0)
+                    else:
+                        with self.assertRaises(worktree.WorktreeError):
+                            worktree.delete(self.trees, argparse.Namespace(name="task", force=False))
+                        self.assertEqual(data.read_text(), "test log")
+                        self.assertTrue((task / ".vorch-worktree").is_file())
+                if task.exists():
+                    worktree.delete(self.trees, argparse.Namespace(name="task", force=False))
+                self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+
+    def test_recovery_without_git_metadata_preserves_new_files_and_the_primary_checkout(self):
+        task = self.create()
+        marker = (task / ".vorch-worktree").read_bytes()
+        record = self.trees.record(task)
+        record["phase"] = "cleanup"
+        self.trees.save(task, record)
+        self.git("worktree", "remove", str(task))
+        task.mkdir()
+        (task / ".vorch-worktree").write_bytes(marker)
+        new_work = task / "keep.txt"
+        new_work.write_text("new local work")
+        before = self.git("status", "--porcelain")
+        with self.assertRaises(worktree.WorktreeError):
+            worktree.delete(self.trees, argparse.Namespace(name="task", force=False))
+        self.assertEqual(new_work.read_text(), "new local work")
+        self.assertEqual(self.git("status", "--porcelain"), before)
+        new_work.unlink()
+        self.assertEqual(worktree.delete(self.trees, argparse.Namespace(name="task", force=False)), 0)
+        self.assertFalse(task.exists())
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+
+    def test_private_cleanup_sweeps_only_recorded_inactive_checkouts(self):
+        abandoned = self.repo / ".worktrees" / ".landing-ended-123456789abc"
+        self.trees.register(abandoned, "", kind="private")
+        self.git("worktree", "add", "--detach", str(abandoned), "main")
+        (abandoned / ".tmp").mkdir()
+        (abandoned / ".tmp" / "log.txt").write_text("generated")
+        unknown = self.repo / ".worktrees" / ".landing-unknown"
+        unknown.mkdir()
+        (unknown / "keep.txt").write_text("unowned")
+        with self.trees.private_checkout(".landing-", "active", "main") as active:
+            self.trees.sweep()
+            self.assertTrue(active.is_dir())
+            self.assertFalse(abandoned.exists())
+            self.assertEqual((unknown / "keep.txt").read_text(), "unowned")
+        self.assertFalse(active.exists())
+        self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_failed_setup_removes_only_disposable_state(self):
+        owner_data = self.base / "owner-home"
+        owner_data.mkdir()
+        for changed_source in (False, True):
+            with self.subTest(changed_source=changed_source):
+                code = ("import os; from pathlib import Path; "
+                        + ("Path('a.txt').write_text('keep'); " if changed_source
+                           else "(Path(os.environ['VWATCH_HOME'])/'log').write_text('log'); ")
+                        + "raise SystemExit(1)")
+                with patch.dict(os.environ, {"VWATCH_HOME": str(owner_data)}), \
+                        patch.object(worktree, "SETUP_COMMANDS", [[sys.executable, "-c", code]]):
+                    with self.assertRaises(worktree.WorktreeError):
+                        worktree.create(self.trees, argparse.Namespace(name="task"))
+                self.assertEqual(list(owner_data.iterdir()), [])
+                task = self.repo / ".worktrees" / "task"
+                self.assertEqual(task.exists(), changed_source)
+                if changed_source:
+                    self.assertEqual((task / "a.txt").read_text(), "keep")
+                    self.assertNotEqual(self.git("branch", "--list", "codex/task"), "")
+                    worktree.delete(self.trees, argparse.Namespace(name="task", force=True))
+                self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+
+    def test_held_empty_directory_reports_pending_then_finishes_safely(self):
+        task = self.create()
+        original_git = worktree.git
+
+        def leave_empty(*args, **kwargs):
+            result = original_git(*args, **kwargs)
+            if args[:2] == ("worktree", "remove") and args[-1] == str(task):
+                task.mkdir()
+            return result
+
+        with patch.object(worktree, "git", side_effect=leave_empty), \
+                patch.object(worktree.cleanup, "remove_directory", side_effect=PermissionError("held CWD")), \
+                patch.object(worktree.cleanup, "defer_empty") as deferred:
+            result = worktree.merge(self.trees, argparse.Namespace(name="task", message=None, wait_timeout=1))
+        self.assertEqual(result, 1)
+        record = self.trees.record(task)
+        identity = worktree.cleanup.directory_identity(task)
+        deferred.assert_called_once_with(self.repo, "task", record["owner"], identity)
+        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        # Even a genuine deferred remover must preserve a recreated directory's contents.
+        new_file = task / "keep.txt"
+        new_file.write_text("new work")
+        self.assertFalse(worktree.cleanup.release_empty(task, identity, timeout=0))
+        self.assertEqual(new_file.read_text(), "new work")
+        new_file.unlink()
+        self.assertFalse(worktree.cleanup.release_empty(task, (identity[0], identity[1] + 1), timeout=0))
+        self.assertTrue(task.is_dir())
+        args = argparse.Namespace(name="task", owner=record["owner"], device=identity[0], inode=identity[1])
+        self.assertEqual(worktree.remove_released(self.trees, args), 0)
+        self.assertFalse(task.exists())
+        self.assertFalse(self.trees.state_path(task).exists())
+
+    def test_worktree_ownership_and_redirected_test_data_are_checked_before_cleanup(self):
+        task = self.create()
+        marker_path = task / ".vorch-worktree"
+        # Legacy script-owned checkouts are verified and upgraded before cleanup.
+        marker = json.loads(marker_path.read_text())
+        marker.pop("owner")
+        marker_path.write_text(json.dumps(marker))
+        self.trees.state_path(task).unlink()
+        self.trees.require("task")
+        self.assertEqual(json.loads(marker_path.read_text())["owner"], self.trees.record(task)["owner"])
+        original = marker_path.read_text()
+        for key, value in (("owner", "unrelated"), ("data_dir", str(self.base / "owner-data"))):
+            with self.subTest(field=key):
+                marker = json.loads(original)
+                marker[key] = value
+                marker_path.write_text(json.dumps(marker))
+                with patch.object(worktree.cleanup, "stop_checkout_processes") as stop:
+                    with self.assertRaises(worktree.WorktreeError):
+                        worktree.delete(self.trees, argparse.Namespace(name="task", force=True))
+                    stop.assert_not_called()
+                self.assertTrue((task / "a.txt").exists())
+        marker_path.write_text(original)
+
+    def test_list_includes_foreign_worktrees_without_taking_cleanup_ownership(self):
+        foreign = self.base / "foreign"
+        self.git("worktree", "add", "-b", "codex/foreign", str(foreign))
+        with redirect_stdout(io.StringIO()) as output:
+            worktree.list_worktrees(self.trees, argparse.Namespace())
+        self.assertIn(foreign.as_posix(), output.getvalue())
+        self.assertIn("managed: False", output.getvalue())
+        self.trees.sweep()
+        self.assertTrue((foreign / "a.txt").is_file())
+
+    def test_full_check_keeps_logs_and_removes_its_private_checkout(self):
+        code = ("from pathlib import Path; "
+                "p=Path('.tmp/test-runs/probe/report.json'); "
+                "p.parent.mkdir(parents=True); p.write_text('{}'); print('probe check')")
+        with patch.object(push, "ROOT", self.repo), \
+                patch.object(push, "STEPS", [push.Step("tools", [sys.executable, "-c", code])]):
+            self.assertEqual(push.main(["--no-push"]), 0)
+        logs = list((self.repo / ".tmp" / "full-checks").glob("*"))
+        self.assertEqual(len(logs), 1)
+        self.assertIn("probe check", (logs[0] / "tools.log").read_text())
+        self.assertEqual((logs[0] / "checkout-test-reports" / "probe" / "report.json").read_text(), "{}")
+        self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
+        self.assertEqual(list((self.repo / ".worktrees" / ".state").glob("*.json")), [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows executable and directory handles")
+    def test_delete_stops_only_executables_inside_the_task_checkout(self):
+        task = self.create()
+        adjacent = task.with_name("task-other")
+        adjacent.mkdir()
+        processes = []
+
+        def close_processes():
+            for process in processes:
+                if process.poll() is None:
+                    process.terminate()
+                process.wait(timeout=5)
+                for stream in (process.stdin, process.stdout, process.stderr):
+                    stream.close()
+
+        self.addCleanup(close_processes)
+        for folder in (task / ".tmp", adjacent):
+            binary = folder / "helper.exe"
+            shutil.copy2(shutil.which("cmd.exe"), binary)
+            processes.append(subprocess.Popen(
+                [str(binary), "/d", "/c", "set /p value="], cwd=self.base,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            ))
+        self.assertEqual(worktree.delete(self.trees, argparse.Namespace(name="task", force=False)), 0)
+        self.assertIsNotNone(processes[0].poll())
+        self.assertIsNone(processes[1].poll())
+        self.assertTrue((adjacent / "helper.exe").exists())
+        self.assertFalse(task.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows shells hold their working directory")
+    def test_background_cleanup_finishes_after_the_owning_shell_exits(self):
+        task = self.create()
+        command = [sys.executable, str(self.repo / "scripts" / "worktree.py"), "delete", "task"]
+        code = ("import subprocess,sys; "
+                f"result=subprocess.run({command!r},stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True); "
+                "print(result.returncode,flush=True); sys.stdin.readline()")
+        holder = subprocess.Popen([sys.executable, "-c", code], cwd=task,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "1")
+            self.assertTrue(task.is_dir())
+            self.assertEqual(list(task.iterdir()), [])
+            self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        finally:
+            holder.communicate("release\n", timeout=10)
+        deadline = time.monotonic() + 5
+        while self.trees.state_path(task).exists() and time.monotonic() < deadline:
+            time.sleep(0.02)  # Synchronize with the real detached Windows remover.
+        self.assertFalse(task.exists())
+        self.assertFalse(self.trees.state_path(task).exists())
+
+    def test_cleanup_refuses_directory_links_even_with_force(self):
+        task = self.create()
+        owner = self.base / "owner"
+        owner.mkdir()
+        (owner / "keep.txt").write_text("owner data")
+        link = task / ".tmp" / "linked-owner"
+        if os.name == "nt":
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                            "New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_OWNER | Out-Null"],
+                           env={**os.environ, "TEST_LINK": str(link), "TEST_OWNER": str(owner)},
+                           capture_output=True, check=True)
+        else:
+            link.symlink_to(owner, target_is_directory=True)
+        try:
+            with self.assertRaises((OSError, worktree.WorktreeError)):
+                worktree.delete(self.trees, argparse.Namespace(name="task", force=True))
+            self.assertEqual((owner / "keep.txt").read_text(), "owner data")
+            self.assertTrue((task / "a.txt").is_file())
+        finally:
+            link.rmdir() if os.name == "nt" else link.unlink()
 
     def test_failed_merge_hook_leaves_main_unchanged(self):
         task = self.create()

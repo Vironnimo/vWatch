@@ -33,6 +33,8 @@ from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
+import _worktree_cleanup as cleanup
+
 # --- Project configuration -------------------------------------------------------
 
 PRIMARY_BRANCH = "main"
@@ -43,7 +45,7 @@ MARKER_FILE_NAME = ".vorch-worktree"
 to pick the worktree's port or data directory."""
 
 SETUP_COMMANDS: list[list[str]] = [[sys.executable, "scripts/check.py", "tools"]]
-"""Commands run in a new worktree, in order; a failure preserves the checkout.
+"""Commands run in a new worktree, in order; failed setup removes disposable state.
 They get VORCH_WORKTREE_NAME, VORCH_WORKTREE_PATH, VORCH_WORKTREE_PORT and
 VORCH_PRIMARY_ROOT in their environment. Install each worktree's own dependencies
 (for example ``["npm", "ci", "--prefix", "webui"]``); never link folders of another
@@ -104,14 +106,8 @@ def posix(path: Path) -> str:
 
 
 def ensure_no_directory_links(path: Path) -> None:
-    """Git for Windows can follow junctions during removal; refuse them first."""
-    if path.is_symlink() or path.is_junction():
-        raise WorktreeError(f"directory link prevents safe removal: {path}")
-    for current, dirs, _files in os.walk(path, followlinks=False):
-        for name in dirs:
-            item = Path(current) / name
-            if item.is_symlink() or item.is_junction():
-                raise WorktreeError(f"directory link prevents safe removal: {item}")
+    """Keep the shared removal boundary available to other development tools."""
+    cleanup.check_directory(path)
 
 
 def ignored_files(path: Path) -> list[str]:
@@ -120,25 +116,38 @@ def ignored_files(path: Path) -> list[str]:
             if entry and entry != MARKER_FILE_NAME]
 
 
+def disposable_file(name: str) -> bool:
+    """Only documented checkout-local scratch and generated output are disposable."""
+    return (name.startswith((".tmp/", "gen/")) or "__pycache__" in Path(name).parts)
+
+
 def remove_private_checkout(root: Path, path: Path) -> bool:
-    """Clean only this caller's private checkout; never sweep previous runs."""
-    managed = (root / WORKTREES_DIR_NAME).resolve()
-    if (path.resolve().parent != managed or not path.name.startswith((".landing-", ".check-"))
-            or (root / WORKTREES_DIR_NAME).is_symlink() or (root / WORKTREES_DIR_NAME).is_junction()):
+    """Remove a recorded private checkout, including its generated output."""
+    trees = Worktrees(root)
+    if path.parent != trees.dir or not path.name.startswith((".landing-", ".check-")):
         raise WorktreeError(f"unsafe private checkout path: {path}")
+    record = trees.record(path)
+    if record.get("kind") != "private":
+        raise WorktreeError(f"private checkout has no ownership record: {path}")
     ensure_no_directory_links(path)
-    removed = git("worktree", "remove", str(path), cwd=root)
-    if removed.returncode:
-        print(f"private checkout kept at {posix(path)}: {removed.stderr.strip()}")
-        return False
+    registration = trees.registrations().get(path.resolve())
+    if registration is not None and registration != "":
+        raise WorktreeError(f"private checkout is now on a branch; kept: {path}")
+    trees.remove_checkout(path, force=True)
+    trees.forget(path)
     return True
 
 
-def cleanup_task(trees: Worktrees, path: Path, branch: str) -> None:
+def cleanup_task(trees: Worktrees, path: Path, branch: str) -> int:
     try:
         trees.remove(path, branch, force=False)
-    except WorktreeError as exc:
-        print(f"merge is saved; {exc}")
+    except (WorktreeError, OSError) as exc:
+        show(cleanup="pending")
+        print(f"error: merge is saved, but cleanup is incomplete: {exc}")
+        print(f"hint: retry from {posix(trees.root)}: python scripts/worktree.py delete {path.name}")
+        return 1
+    show(cleanup="complete")
+    return 0
 
 
 # --- Locks -------------------------------------------------------------------------
@@ -202,8 +211,8 @@ def file_lock(path: Path, timeout: float, waiting: str) -> Iterator[None]:
 
 class Worktrees:
     def __init__(self, root: Path) -> None:
-        self.root = root
-        self.dir = root / WORKTREES_DIR_NAME
+        self.root = root.resolve()
+        self.dir = self.root / WORKTREES_DIR_NAME
 
     def path(self, name: str) -> Path:
         if not NAME_PATTERN.match(name):
@@ -235,21 +244,107 @@ class Worktrees:
             and (path / MARKER_FILE_NAME).is_file()
         )
 
-    def require(self, name: str) -> tuple[Path, str]:
-        """Return a managed worktree's path and checked-out branch."""
+    def state_path(self, path: Path) -> Path:
+        state = self.dir / ".state"
+        if (path.parent != self.dir or self.dir.is_symlink() or self.dir.is_junction()
+                or state.is_symlink() or state.is_junction()):
+            raise WorktreeError("unsafe worktree ownership directory")
+        result = state / (path.name + ".json")
+        if result.is_symlink() or result.is_junction():
+            raise WorktreeError("worktree ownership record cannot be a link")
+        return result
+
+    def record(self, path: Path) -> dict:
+        record_path = self.state_path(path)
+        if not record_path.exists():
+            return {}
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+            if (not isinstance(record, dict) or record.get("version") != 1
+                    or record.get("repository") != posix(self.root)
+                    or record.get("path") != posix(path)
+                    or record.get("name") != path.name
+                    or record.get("kind") not in {"task", "private"}
+                    or record.get("phase") not in {"ready", "cleanup"}
+                    or not isinstance(record.get("branch"), str)
+                    or not isinstance(record.get("owner"), str)
+                    or not re.fullmatch(r"[0-9a-f]{32}", record["owner"])):
+                raise ValueError("ownership fields do not match")
+        except (ValueError, TypeError) as exc:
+            raise WorktreeError(f"invalid ownership record for {path.name}: {exc}") from exc
+        return record
+
+    def save(self, path: Path, record: dict) -> None:
+        destination = self.state_path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_suffix("." + uuid.uuid4().hex + ".tmp")
+        try:
+            with temporary.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, indent=2) + "\n")
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def register(self, path: Path, branch: str, *, kind: str = "task") -> dict:
+        record = {"version": 1, "repository": posix(self.root), "path": posix(path),
+                  "name": path.name, "branch": branch, "kind": kind,
+                  "owner": uuid.uuid4().hex, "phase": "ready"}
+        if kind == "task":
+            marker = {**self.marker(path), "name": path.name, "branch": branch,
+                      "owner": record["owner"]}
+            (path / MARKER_FILE_NAME).write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
+        self.save(path, record)
+        return record
+
+    def forget(self, path: Path) -> None:
+        self.state_path(path).unlink(missing_ok=True)
+
+    def registrations(self) -> dict[Path, str]:
+        """Read Git's exact checkout identities without falling through a missing .git."""
+        entries = git_out("worktree", "list", "--porcelain", "-z", cwd=self.root).split("\0")
+        result = {}
+        path = None
+        for entry in entries:
+            if entry.startswith("worktree "):
+                path = Path(entry[9:]).resolve()
+                result[path] = ""
+            elif entry.startswith("branch ") and path is not None:
+                result[path] = entry[7:].removeprefix("refs/heads/")
+        return result
+
+    def require(self, name: str, *, recovering: bool = False) -> tuple[Path, str]:
+        """Validate live ownership, or a recorded cleanup whose checkout is already gone."""
         path = self.path(name)
-        if not (path / MARKER_FILE_NAME).is_file():
-            raise WorktreeError(f"no managed worktree '{name}' in {posix(self.dir)}")
-        branch = git_out("branch", "--show-current", cwd=path)
-        marker = self.marker(path)
         expected = BRANCH_PREFIX + name
-        common = git_out("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=path)
-        primary_common = git_out("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=self.root)
-        if branch != expected or marker.get("name") != name or marker.get("branch") != expected:
-            raise WorktreeError(f"worktree '{name}' does not match its managed branch and marker")
-        if Path(common).resolve() != Path(primary_common).resolve():
-            raise WorktreeError("worktree belongs to a different repository")
-        return path, branch
+        marker = self.marker(path)
+        record = self.record(path)
+        if record and (record["kind"] != "task" or record.get("branch") != expected):
+            raise WorktreeError("worktree ownership does not match its task branch")
+        if marker:
+            if (marker.get("name") != name or marker.get("branch") != expected
+                    or (record and marker.get("owner") != record["owner"])):
+                raise WorktreeError("worktree marker does not match its recorded ownership")
+            if marker.get("data_dir") != (path / ".tmp" / "dev-instance").as_posix():
+                raise WorktreeError("worktree test data must stay inside its own .tmp/dev-instance")
+        elif not (recovering and record.get("phase") == "cleanup"):
+            raise WorktreeError(f"no managed worktree '{name}' in {posix(self.dir)}")
+
+        registered = self.registrations().get(path.resolve())
+        if registered is not None and registered != expected:
+            raise WorktreeError("registered checkout does not match its managed branch")
+        if (path / ".git").is_file():
+            if registered is None:
+                raise WorktreeError("checkout is not registered with this repository")
+            common = git_out("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=path)
+            primary_common = git_out("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=self.root)
+            if (Path(common).resolve() != Path(primary_common).resolve()
+                    or Path(git_out("rev-parse", "--show-toplevel", cwd=path)).resolve() != path.resolve()):
+                raise WorktreeError("worktree belongs to a different repository")
+        elif not recovering or not (record or marker):
+            raise WorktreeError("worktree Git metadata is missing; restore it before merging")
+        if not record:
+            self.register(path, expected)  # Validate legacy checkouts before recording ownership.
+        return path, expected
 
     def pending(self, path: Path, branch: str) -> tuple[list[str], int]:
         """Return the worktree's uncommitted entries and its commits that main lacks."""
@@ -258,8 +353,27 @@ class Worktrees:
             for line in git_out("status", "--porcelain", cwd=path).splitlines()
             if line and line != "?? " + MARKER_FILE_NAME
         ]
-        ahead = int(git_out("rev-list", "--count", f"{PRIMARY_BRANCH}..{branch}", cwd=self.root))
+        ahead = self.ahead(branch)
         return status, ahead
+
+    def ahead(self, branch: str) -> int:
+        if git("show-ref", "--verify", "--quiet", "refs/heads/" + branch, cwd=self.root).returncode == 1:
+            return 0
+        return int(git_out("rev-list", "--count", f"{PRIMARY_BRANCH}..{branch}", cwd=self.root))
+
+    def remove_checkout(self, path: Path, *, force: bool) -> None:
+        """Finish filesystem removal only after Git deregisters, or explicit discard."""
+        ensure_no_directory_links(path)
+        if path.exists():
+            cleanup.stop_checkout_processes(path)
+        if path.resolve() in self.registrations():
+            result = git("worktree", "remove", *(["--force"] if force else []), str(path), cwd=self.root)
+            if result.returncode and not force and path.resolve() in self.registrations():
+                raise WorktreeError(result.stderr.strip() or "Git refused worktree removal")
+        if path.exists():
+            cleanup.remove_directory(path)
+        if path.resolve() in self.registrations():
+            git_out("worktree", "remove", "--force", str(path), cwd=self.root)
 
     def free_port(self) -> int | None:
         if PORT_BASE is None:
@@ -275,40 +389,107 @@ class Worktrees:
         raise WorktreeError("no free port block found")
 
     def remove(self, path: Path, branch: str, *, force: bool) -> None:
-        """Remove the worktree directory and its branch.
+        """Remove disposable test data, checkout and branch; retain recovery state on failure."""
+        with file_lock(self.private_lock(path), 60, "waiting for task cleanup..."):
+            self._remove(path, branch, force=force)
 
-        The directory goes with its ignored and untracked files, so callers check for
-        pending work first. *force* also deletes a branch that main does not contain.
-        """
-        checked, checked_branch = self.require(path.name)
+    def _remove(self, path: Path, branch: str, *, force: bool) -> None:
+        checked, checked_branch = self.require(path.name, recovering=True)
         if checked.resolve() != path.resolve() or checked_branch != branch:
             raise WorktreeError("worktree changed before cleanup; nothing removed")
         ensure_no_directory_links(path)
         if not force:
-            status, ahead = self.pending(path, branch)
-            ignored = ignored_files(path)
-            if status or ahead or ignored:
+            if (path / ".git").is_file():
+                status, ahead = self.pending(path, branch)
+                retained = [name for name in ignored_files(path) if not disposable_file(name)]
+            else:
+                status, ahead = [], self.ahead(branch)
+                retained = [item.relative_to(path).as_posix() for item in path.rglob("*")
+                            if not item.is_dir() and item.name != MARKER_FILE_NAME
+                            and not disposable_file(item.relative_to(path).as_posix())]
+            if status or ahead or retained:
+                for name in [*status, *retained]:
+                    print(f"retained: {name}")
                 raise WorktreeError(
-                    "worktree kept: uncommitted, unmerged or ignored files remain. "
-                    "Review them before `delete " + path.name + " --force`."
+                    "worktree kept: uncommitted, unmerged or non-disposable files remain; "
+                    "review before using --force"
                 )
         if Path.cwd().resolve().is_relative_to(path.resolve()):
             os.chdir(self.root)
-        # The checked marker is the sole untracked file allowed without --force.
-        marker = (path / MARKER_FILE_NAME).read_bytes()
-        (path / MARKER_FILE_NAME).unlink()
-        removed = git("worktree", "remove", *(["--force"] if force else []), str(path), cwd=self.root)
-        if removed.returncode != 0:
-            if path.exists():
-                (path / MARKER_FILE_NAME).write_bytes(marker)
-            raise WorktreeError(
-                f"the worktree could not be removed: {removed.stderr.strip()}\n"
-                f"hint: leave the directory, then run from {posix(self.root)}: "
-                f"python scripts/worktree.py delete {path.name} --force"
-            )
-        deleted = git("branch", "-D" if force else "-d", branch, cwd=self.root)
-        if deleted.returncode != 0:
-            print(f"note: branch '{branch}' kept: {deleted.stderr.strip()}")
+        record = self.record(path)
+        record["phase"] = "cleanup"
+        self.save(path, record)  # Survives Git removing both the marker and its registration.
+        marker_path = path / MARKER_FILE_NAME
+        marker = marker_path.read_bytes() if marker_path.exists() else None
+        marker_path.unlink(missing_ok=True)
+        deferred = None
+        try:
+            self.remove_checkout(path, force=force)
+        except (OSError, WorktreeError):
+            if (path.exists() and next(path.iterdir(), None) is None
+                    and path.resolve() not in self.registrations()):
+                deferred = cleanup.directory_identity(path)
+                record["empty_directory"] = list(deferred)
+                self.save(path, record)
+            else:
+                if marker is not None and path.is_dir():
+                    marker_path.write_bytes(marker)
+                raise
+        if git("show-ref", "--verify", "--quiet", "refs/heads/" + branch, cwd=self.root).returncode == 0:
+            git_out("branch", "-D" if force else "-d", branch, cwd=self.root)
+        if deferred is not None:
+            cleanup.defer_empty(self.root, path.name, record["owner"], deferred)
+            raise WorktreeError("only the empty directory is still held by a process; "
+                                "background cleanup waits for release (or retry delete)")
+        self.forget(path)
+
+    def sweep(self, *, skip: str | None = None) -> None:
+        """Recover recorded abandoned private checkouts; never infer ownership from a name."""
+        state_dir = self.state_path(self.dir / "probe").parent
+        if not state_dir.exists():
+            return
+        for source in sorted(state_dir.glob("*.json")):
+            path = self.dir / source.stem
+            record = self.record(path)
+            if not record or path.name == skip:
+                continue
+            if record["kind"] == "private":
+                lock = self.private_lock(path)
+                with lock.open("a+b") as handle:
+                    if not _try_lock(handle):
+                        continue
+                    try:
+                        if self.record(path):
+                            remove_private_checkout(self.root, path)
+                    finally:
+                        _unlock(handle)
+            elif record["phase"] == "cleanup" and not path.exists():
+                self.remove(path, record["branch"], force=False)
+
+    def private_lock(self, path: Path) -> Path:
+        lock = self.state_path(path).with_suffix(".lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        if lock.is_symlink() or lock.is_junction():
+            raise WorktreeError("private checkout lock cannot be a link")
+        return lock
+
+    @contextmanager
+    def private_checkout(self, prefix: str, label: str, ref: str) -> Iterator[Path]:
+        if prefix not in {".landing-", ".check-"} or not NAME_PATTERN.fullmatch(label):
+            raise WorktreeError("invalid private checkout name")
+        path = self.dir / (prefix + label + "-" + uuid.uuid4().hex[:12])
+        lock = self.private_lock(path)
+        try:
+            with file_lock(lock, 0, "private checkout busy"):
+                self.register(path, "", kind="private")
+                try:
+                    git_out("worktree", "add", "--detach", str(path), ref, cwd=self.root)
+                    yield path
+                finally:
+                    remove_private_checkout(self.root, path)
+        finally:
+            with suppress(OSError):
+                lock.unlink(missing_ok=True)
 
 
 # --- Commands ----------------------------------------------------------------------
@@ -318,6 +499,7 @@ def create(trees: Worktrees, args: argparse.Namespace) -> int:
     name: str = args.name
     branch = BRANCH_PREFIX + name
     path = trees.path(name)
+    trees.sweep()
     if path.exists():
         raise WorktreeError(f"worktree '{name}' already exists: {posix(path)}")
     if (
@@ -327,6 +509,8 @@ def create(trees: Worktrees, args: argparse.Namespace) -> int:
         raise WorktreeError(f"branch '{name}' already exists; choose another task name")
 
     with file_lock(trees.dir / ".create.lock", 60, "waiting for another create..."):
+        if path.exists() or trees.record(path):
+            raise WorktreeError(f"worktree '{name}' still exists or has pending cleanup; retry delete")
         git_out("worktree", "add", "-b", branch, str(path), PRIMARY_BRANCH, cwd=trees.root)
         port = trees.free_port()
         marker = {
@@ -338,6 +522,8 @@ def create(trees: Worktrees, args: argparse.Namespace) -> int:
             "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         (path / MARKER_FILE_NAME).write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
+        trees.register(path, branch)
+        (path / ".tmp" / "dev-instance").mkdir(parents=True, exist_ok=True)
 
     env = {
         **os.environ,
@@ -345,13 +531,21 @@ def create(trees: Worktrees, args: argparse.Namespace) -> int:
         "VORCH_WORKTREE_PATH": str(path),
         "VORCH_WORKTREE_PORT": "" if port is None else str(port),
         "VORCH_PRIMARY_ROOT": str(trees.root),
+        "VWATCH_HOME": marker["data_dir"],
     }
-    for command in SETUP_COMMANDS:
-        print(f"setup: {' '.join(command)}", flush=True)
-        executable = shutil.which(command[0]) or command[0]
-        result = subprocess.run([executable, *command[1:]], cwd=path, env=env, check=False)
-        if result.returncode != 0:
-            raise WorktreeError(f"setup command failed; worktree and branch kept at {path}: {command}")
+    try:
+        for command in SETUP_COMMANDS:
+            print(f"setup: {' '.join(command)}", flush=True)
+            executable = shutil.which(command[0]) or command[0]
+            result = subprocess.run([executable, *command[1:]], cwd=path, env=env, check=False)
+            if result.returncode != 0:
+                raise WorktreeError(f"setup command failed: {command}")
+    except (OSError, WorktreeError) as exc:
+        try:
+            trees.remove(path, branch, force=False)
+        except (OSError, WorktreeError) as removal:
+            raise WorktreeError(f"{exc}; setup cleanup is incomplete: {removal}") from exc
+        raise WorktreeError(f"{exc}; disposable checkout and branch removed") from exc
 
     show(name=name, branch=branch, path=posix(path), data_dir=marker["data_dir"],
          target_dir=marker["target_dir"], **({"port": port} if port is not None else {}))
@@ -359,20 +553,35 @@ def create(trees: Worktrees, args: argparse.Namespace) -> int:
 
 
 def list_worktrees(trees: Worktrees, _args: argparse.Namespace) -> int:
-    paths = trees.managed()
+    registered = trees.registrations()
+    paths = set(registered) - {trees.root}
+    paths.update(trees.managed())
+    state_dir = trees.state_path(trees.dir / "probe").parent
+    if state_dir.exists():
+        for source in state_dir.glob("*.json"):
+            path = trees.dir / source.stem
+            if trees.record(path).get("kind") == "task":
+                paths.add(path)
+    paths = sorted(path for path in paths if path.parent != trees.dir
+                   or trees.record(path).get("kind") != "private")
     if not paths:
         show(status="empty")
         return 0
     for index, path in enumerate(paths):
         if index:
             print()
-        branch = git_out("branch", "--show-current", cwd=path) or "?"
-        status, ahead = trees.pending(path, branch) if branch != "?" else ([], 0)
+        branch = registered.get(path, "") or "?"
+        owned = path.parent == trees.dir and bool(trees.record(path) or trees.marker(path))
+        if branch == "?" and owned:
+            branch = trees.record(path).get("branch", "?")
+        status, ahead = trees.pending(path, branch) if branch != "?" and (path / ".git").is_file() else ([], 0)
         port = trees.marker(path).get("port")
         show(
             name=path.name,
             branch=branch,
             path=posix(path),
+            managed=owned,
+            cleanup=trees.record(path).get("phase", "ready") if owned else "app-or-external",
             **({"port": port} if port is not None else {}),
             uncommitted=len(status),
             commits=ahead,
@@ -413,12 +622,8 @@ def _fast_forward(root: Path, commit: str) -> subprocess.CompletedProcess[str]:
 
 @contextmanager
 def _landing_checkout(trees: Worktrees, name: str) -> Iterator[Path]:
-    landing = trees.dir / f".landing-{name}-{uuid.uuid4().hex[:12]}"
-    git_out("worktree", "add", "--detach", str(landing), PRIMARY_BRANCH, cwd=trees.root)
-    try:
+    with trees.private_checkout(".landing-", name, PRIMARY_BRANCH) as landing:
         yield landing
-    finally:
-        remove_private_checkout(trees.root, landing)
 
 
 def _land(trees: Worktrees, name: str, branch: str, message: str) -> str:
@@ -476,13 +681,15 @@ def _land(trees: Worktrees, name: str, branch: str, message: str) -> str:
 
 def merge(trees: Worktrees, args: argparse.Namespace) -> int:
     name: str = args.name
-    path, branch = trees.require(name)
+    trees.sweep(skip=name)
+    path, branch = trees.require(name, recovering=True)
     current = git_out("branch", "--show-current", cwd=trees.root)
     if current != PRIMARY_BRANCH:
         raise WorktreeError(
             f"the primary checkout is on '{current}', not '{PRIMARY_BRANCH}'; switch it back first"
         )
-    status, ahead = trees.pending(path, branch)
+    status, ahead = (trees.pending(path, branch) if (path / ".git").is_file()
+                     else ([], trees.ahead(branch)))
     if status:
         for line in status:
             print(f"uncommitted: {line}")
@@ -492,9 +699,10 @@ def merge(trees: Worktrees, args: argparse.Namespace) -> int:
 
     if ahead == 0:
         print(f"'{branch}' has no commits that {PRIMARY_BRANCH} lacks; removing the worktree")
-        cleanup_task(trees, path, branch)
         show(name=name, status="already-merged")
-        return 0
+        return cleanup_task(trees, path, branch)
+    if not (path / ".git").is_file():
+        raise WorktreeError("worktree Git metadata is missing; restore it before merging")
 
     conflicts = _merge_conflicts(trees.root, branch)
     if conflicts:
@@ -518,26 +726,42 @@ def merge(trees: Worktrees, args: argparse.Namespace) -> int:
             raise WorktreeError("task worktree changed while waiting; nothing merged")
         if git_out("config", "--get", "core.hooksPath", cwd=trees.root) != ".githooks":
             raise WorktreeError("enable the tracked hooks: git config core.hooksPath .githooks")
-        commit = _land(trees, name, branch, message)
+        try:
+            commit = _land(trees, name, branch, message)
+        except (OSError, WorktreeError):
+            if trees.ahead(branch) == 0:
+                show(name=name, status="merged", cleanup="pending")
+            raise
 
     show(name=name, status="merged", commit=commit[:12], branch=branch)
-    cleanup_task(trees, path, branch)
-    return 0
+    return cleanup_task(trees, path, branch)
 
 
 def delete(trees: Worktrees, args: argparse.Namespace) -> int:
     name: str = args.name
-    path, branch = trees.require(name)
-    if not args.force:
-        status, ahead = trees.pending(path, branch)
-        if status or ahead:
-            for line in status:
-                print(f"uncommitted: {line}")
-            if ahead:
-                print(f"unmerged: {ahead} commits that {PRIMARY_BRANCH} lacks")
-            raise WorktreeError("the worktree holds work; merge it, or delete with --force")
+    trees.sweep(skip=name)
+    path, branch = trees.require(name, recovering=True)
     trees.remove(path, branch, force=args.force)
     show(name=name, status="deleted")
+    return 0
+
+
+def remove_released(trees: Worktrees, args: argparse.Namespace) -> int:
+    path = trees.path(args.name)
+    record = trees.record(path)
+    identity = (args.device, args.inode)
+    if (record.get("owner") != args.owner or record.get("phase") != "cleanup"
+            or record.get("empty_directory") != list(identity)):
+        return 1
+    if not cleanup.release_empty(path, identity):
+        return 1
+    if (trees.record(path).get("owner") != args.owner or trees.ahead(record["branch"])
+            or path.resolve() in trees.registrations()):
+        return 1
+    # A failed branch deletion is still a foreground recovery, never a background discard.
+    if git("show-ref", "--verify", "--quiet", "refs/heads/" + record["branch"], cwd=trees.root).returncode == 0:
+        return 1
+    trees.forget(path)
     return 0
 
 
@@ -560,6 +784,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     deleting.add_argument(
         "--force", action="store_true", help="discard uncommitted or unmerged work"
     )
+    released = commands.add_parser("remove-released", help="finish empty-directory cleanup (internal)")
+    released.add_argument("name")
+    released.add_argument("--owner", required=True)
+    released.add_argument("--device", required=True, type=int)
+    released.add_argument("--inode", required=True, type=int)
     return parser.parse_args(argv)
 
 
@@ -568,7 +797,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    commands = {"create": create, "list": list_worktrees, "merge": merge, "delete": delete}
+    commands = {"create": create, "list": list_worktrees, "merge": merge, "delete": delete,
+                "remove-released": remove_released}
     try:
         return commands[args.command](Worktrees(primary_root()), args)
     except (WorktreeError, OSError) as exc:
