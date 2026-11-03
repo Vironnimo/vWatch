@@ -76,6 +76,6 @@ Merge and full-check temporary checkouts have their own ownership records and OS
 
 ## Pre-existing external checkouts
 
-A checkout created outside the project script has no project cleanup ownership; do not add a marker to make the script remove it. `worktree.py list` includes these external checkouts with `managed: False` and `cleanup: app-or-external`, so an empty script-owned list cannot hide them.
+A checkout created outside the project script has no project cleanup ownership; do not add a marker to make the script remove it. `worktree.py list` includes these external checkouts with `managed: False` and `cleanup: external`, so an empty script-owned list cannot hide them.
 
 When the owner explicitly requests removal of a pre-existing external checkout, work from the primary checkout. Check uncommitted/untracked files and commits absent from `main`, preserve needed ignored files, and check for directory links and embedded repositories before removal. Use `git worktree remove` (with `--force` only for explicitly disposable contents), then `git branch -d` for its merged branch. If Git deregisters the checkout but leaves a directory behind, remove only the verified disposable remainder and report any blocked cleanup. Verify both `git worktree list` and the task branch before reporting completion. Script-created task checkouts use `create` -> `merge` (or `delete`) without an additional merge-only helper.

@@ -7,7 +7,7 @@
 <p align="center"><strong>A morning overview of all the software projects your coding agents work on.</strong></p>
 
 <p align="center">
-  vWatch measures every repository with Git and lets your own coding agent (Claude Code, Codex, vBot or any agent that can run a command) write a short report per project.
+  vWatch measures every repository with Git and lets your own coding agent write a short report per project. Any agent that can run a command can operate vWatch.
   Each morning you see what changed, what waits for your decision and what to hand to an agent next. Your ratings teach the agent what you care about.
 </p>
 

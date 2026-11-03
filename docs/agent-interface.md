@@ -10,7 +10,7 @@ The saved `language` preference (`en` or `de`, English when unset) governs the w
 
 ## Entry points and test instances
 
-The installed console entry point is `%LOCALAPPDATA%/Programs/vWatch/vWatch.exe`; `vWatch-UI.exe` is the independent desktop entry point. Production agents use shell execution in vBot or Codex. The operating Skill gives PowerShell and Git Bash forms. The CLI works with the window closed and never attaches a console to a GUI process.
+The installed console entry point is `%LOCALAPPDATA%/Programs/vWatch/vWatch.exe`; `vWatch-UI.exe` is the independent desktop entry point. Agents invoke the console through a shell. The operating Skill gives PowerShell and Git Bash forms. The CLI works with the window closed and never attaches a console to a GUI process.
 
 Build the console without desktop dependencies:
 
@@ -287,7 +287,7 @@ Job request/result files and output snapshots are different from usage metadata:
 
 The complete source Skill measured 12,887 → 11,033 `o200k_base` tokens, a reduction of 1,854 tokens (14.4%). The main body changed from 3,407 to 2,806 tokens while adding recovery and owner-operation guidance. `AGENTS.md` changed from 2,668 to 2,908 tokens: the 240-token increase records owner authority, recovery ownership and the on-demand interface reference. README changed from 1,289 to 1,480 tokens to explain continuations, explicit JSON and restoration. Keep shared rules in their owning surface rather than repeating them in every prompt.
 
-Static trigger review used five requests that require this Skill: a vWatch daily run, a card update, a watched-project rename/reconnection, rating a displayed suggestion and reporting a vWatch assignment. Five neighboring requests do not require it: implementing vWatch Rust code, fixing another repository's CI, unsaved brainstorming, renaming a Codex project and generic Windows PATH configuration. These are static scope checks, not model trigger measurements.
+Static trigger review used five requests that require this Skill: a vWatch daily run, a card update, a watched-project rename/reconnection, rating a displayed suggestion and reporting a vWatch assignment. Five neighboring requests do not require it: implementing vWatch Rust code, fixing another repository's CI, unsaved brainstorming, renaming a project in another application and generic Windows PATH configuration. These are static scope checks, not model trigger measurements.
 
 The exact before/after Skill text is preserved in the repository, with review baseline `479455e27c59a77c54ddbfcc29c86f324cbe8c7c`. The after text is the source in `skill/vwatch/`; do not duplicate the four complete documents in this report. Review their changes from the repository root:
 
@@ -425,7 +425,7 @@ One initial executable-Skill test returned an unknown-worker result and passed w
 
 The operating Skill retains both reflection stages and owner authority, targets investigation by the due reason, includes staged changes and clarifies capability questions versus project-state reads. The description remains 218 characters. The Skill validator reports no findings: 174 body lines and three reference files totaling 339 lines. Exact text changes are available through `git diff 5bdfdf2 -- skill/vwatch src/cli.rs src/cards.rs src/service.rs ui/app.js`. Review accounting retained 292 of 335 nonblank Skill source lines, 75 of 103 help-text lines and 152 output prose templates; counts include code/table source units and are not linguistic sentence counts. The four Skill files measure 12,957 → 12,820 `o200k_base` tokens (−137, −1.1%); the main body grows from 3,227 to 3,265 while repeated reference prose shrinks. Measurements use tiktoken 0.14.0 and exclude provider framing; no whole-run cost saving is claimed.
 
-Fresh-agent trials used Codex exec with `gpt-6-luna`, normal host configuration, a separate fixture database and executable per run, and the Skill installed by the evaluation harness. Goals and end-state criteria were written before dispatch. All four attempts loaded the Skill; none used production data.
+Fresh-agent trials used a separate fixture database and executable per run, with the Skill installed by the evaluation harness. Goals and end-state criteria were written before dispatch. All four attempts loaded the Skill; none used production data.
 
 | Goal | Attempt | Result from saved state | Tool calls / planned |
 |---|---:|---|---:|
@@ -469,7 +469,7 @@ The owner asked for an opt-in Skill section that analyzes working practices acro
 
 Volume on a copy of the owner database: 2 tasks, 5 reactions, 22 runs, fact observations since 2026-10-14 and Git reconstruction over 365 days. `statistics --json` for 90 days measured 1,063,715 characters, so the reference excludes it; `portfolio context` measured 117,218 characters and is read only before saving a brief finding.
 
-Fresh-agent evaluation: Codex with gpt-6-luna, one run per goal, each on its own database copy whose projects pointed to local clones (history, branches, tags and origin refs copied; no uncommitted work, extra worktrees or local Git configuration). All three runs loaded the Skill.
+Fresh-agent evaluation used one run per goal, each on its own database copy whose projects pointed to local clones (history, branches, tags and origin refs copied; no uncommitted work, extra worktrees or local Git configuration). All three runs loaded the Skill.
 
 | Goal | Result | Calls |
 |---|---|---|

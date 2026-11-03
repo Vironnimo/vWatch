@@ -580,7 +580,7 @@ def list_worktrees(trees: Worktrees, _args: argparse.Namespace) -> int:
             branch=branch,
             path=posix(path),
             managed=owned,
-            cleanup=trees.record(path).get("phase", "ready") if owned else "app-or-external",
+            cleanup=trees.record(path).get("phase", "ready") if owned else "external",
             **({"port": port} if port is not None else {}),
             uncommitted=len(status),
             commits=ahead,

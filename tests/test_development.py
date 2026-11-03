@@ -379,6 +379,7 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
             worktree.list_worktrees(self.trees, argparse.Namespace())
         self.assertIn(foreign.as_posix(), output.getvalue())
         self.assertIn("managed: False", output.getvalue())
+        self.assertIn("cleanup: external", output.getvalue())
         self.trees.sweep()
         self.assertTrue((foreign / "a.txt").is_file())
 
