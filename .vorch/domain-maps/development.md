@@ -18,13 +18,13 @@ Runtime pins are checked before tools execute. Checks never install packages; Ca
 
 ## Worktrees and build state
 
-`scripts/worktree.py` owns Vorch task checkouts and `codex/` branches. Markers establish ownership; setup checks tools without linking checkout directories. Merges serialize, prepare and check a merge in a private landing checkout, then fast-forward primary `main`. Uncommitted primary changes survive unless they overlap, in which case landing fails.
+`scripts/worktree.py` owns Vorch task checkouts and branches named after the task, without a prefix. Markers establish ownership; setup checks tools without linking checkout directories. Merges serialize, prepare and check a merge in a private landing checkout, then fast-forward primary `main`. Uncommitted primary changes survive unless they overlap, in which case landing fails.
 
 Cleanup validates the marker, Git registration and durable ownership records in `.worktrees/.state/`. It removes known task-local generated/test data and the merged branch; source changes and unknown ignored data remain protected. A landed merge with incomplete cleanup exits 1 and retains retry state. Private cleanup filesystem/process operations live in `_worktree_cleanup.py`; `worktree.py` owns lifecycle decisions and lock-protected recovery of recorded abandoned merge/full-check checkouts. Active and unrecorded directories are never swept. Read the worktree workflow before lifecycle operations.
 
 Builds use the primary checkout's single `target/` through `--target-dir`; Cargo serializes cache access. Build artifacts can contain another checkout's last build, so invoke Cargo for the intended checkout before launching. Logs, scripts, index snapshots and live-instance data use checkout-local `.tmp/`; test fixture homes/repositories use the external root in the testing guide.
 
-Codex-managed worktrees use the app's attachment/archive lifecycle and appear in the script's list as externally managed. Do not add a Vorch marker just to remove one through a different manager. An archive failure is unfinished cleanup and must be recovered or reported.
+Pre-existing external worktrees appear in the script's list without cleanup ownership. Do not add a Vorch marker just to remove one through this script; explicit owner-requested Git cleanup is described in the worktree workflow. Worktree creation follows AGENTS.md -> Git.
 
 ## Local checks and installation
 

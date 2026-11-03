@@ -177,10 +177,10 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
         self.git("commit", "-m", "test: task", cwd=task)
         with self.assertRaises(worktree.WorktreeError):
             worktree.delete(self.trees, argparse.Namespace(name="task", force=False))
-        self.assertEqual(self.git("branch", "--show-current", cwd=task), "codex/task")
+        self.assertEqual(self.git("branch", "--show-current", cwd=task), "task")
         worktree.delete(self.trees, argparse.Namespace(name="task", force=True))
         self.assertFalse(task.exists())
-        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertEqual(self.git("branch", "--list", "task"), "")
 
     def test_landing_cleans_test_data_and_branch_and_preserves_unrelated_work(self):
         task = self.create()
@@ -203,7 +203,7 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
         self.assertEqual((self.repo / "a.txt").read_text(), "task change\n")
         self.assertEqual((self.repo / "b.txt").read_text(), "unfinished owner work\n")
         self.assertFalse(task.exists())
-        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertEqual(self.git("branch", "--list", "task"), "")
         self.assertFalse(self.trees.state_path(task).exists())
         self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
         self.assertEqual((old / "retained.txt").read_text(), "previous run")
@@ -223,9 +223,9 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
         self.assertIn("cleanup: pending", output.getvalue())
         self.assertFalse(task.exists())
         self.assertTrue(self.trees.state_path(task).is_file())
-        self.assertNotEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertNotEqual(self.git("branch", "--list", "task"), "")
         self.assertEqual(worktree.delete(self.trees, argparse.Namespace(name="task", force=False)), 0)
-        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertEqual(self.git("branch", "--list", "task"), "")
         self.assertFalse(self.trees.state_path(task).exists())
 
     def test_cleanup_finishes_only_after_confirmed_git_deregistration(self):
@@ -255,7 +255,7 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
                         self.assertTrue((task / ".vorch-worktree").is_file())
                 if task.exists():
                     worktree.delete(self.trees, argparse.Namespace(name="task", force=False))
-                self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+                self.assertEqual(self.git("branch", "--list", "task"), "")
 
     def test_recovery_without_git_metadata_preserves_new_files_and_the_primary_checkout(self):
         task = self.create()
@@ -313,9 +313,9 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
                 self.assertEqual(task.exists(), changed_source)
                 if changed_source:
                     self.assertEqual((task / "a.txt").read_text(), "keep")
-                    self.assertNotEqual(self.git("branch", "--list", "codex/task"), "")
+                    self.assertNotEqual(self.git("branch", "--list", "task"), "")
                     worktree.delete(self.trees, argparse.Namespace(name="task", force=True))
-                self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+                self.assertEqual(self.git("branch", "--list", "task"), "")
 
     def test_held_empty_directory_reports_pending_then_finishes_safely(self):
         task = self.create()
@@ -335,7 +335,7 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
         record = self.trees.record(task)
         identity = worktree.cleanup.directory_identity(task)
         deferred.assert_called_once_with(self.repo, "task", record["owner"], identity)
-        self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+        self.assertEqual(self.git("branch", "--list", "task"), "")
         # Even a genuine deferred remover must preserve a recreated directory's contents.
         new_file = task / "keep.txt"
         new_file.write_text("new work")
@@ -374,7 +374,7 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
 
     def test_list_includes_foreign_worktrees_without_taking_cleanup_ownership(self):
         foreign = self.base / "foreign"
-        self.git("worktree", "add", "-b", "codex/foreign", str(foreign))
+        self.git("worktree", "add", "-b", "foreign", str(foreign))
         with redirect_stdout(io.StringIO()) as output:
             worktree.list_worktrees(self.trees, argparse.Namespace())
         self.assertIn(foreign.as_posix(), output.getvalue())
@@ -440,7 +440,7 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
             self.assertEqual(holder.stdout.readline().strip(), "1")
             self.assertTrue(task.is_dir())
             self.assertEqual(list(task.iterdir()), [])
-            self.assertEqual(self.git("branch", "--list", "codex/task"), "")
+            self.assertEqual(self.git("branch", "--list", "task"), "")
         finally:
             holder.communicate("release\n", timeout=10)
         deadline = time.monotonic() + 5
@@ -502,7 +502,7 @@ catch { if ($_.Exception.Message -ne 'probe complete') { throw } }
         self.assertEqual(self.git("stash", "list"), "")
         self.assertEqual(self.git("config", "--get", "merge.autostash"), "true")
         self.assertTrue(task.is_dir())
-        self.assertEqual(self.git("branch", "--show-current", cwd=task), "codex/task")
+        self.assertEqual(self.git("branch", "--show-current", cwd=task), "task")
 
     def test_staged_rust_api_break_blocks_even_when_its_caller_has_unstaged_work(self):
         source = self.repo / "src"

@@ -10,7 +10,7 @@ From any checkout:
 python scripts/worktree.py create <task-name>
 ```
 
-It creates `.worktrees/<task-name>` on a new branch `codex/<task-name>` from `main`, prepares an empty `.tmp/dev-instance`, runs the project's setup, and prints the absolute checkout, data and shared target paths. A task name is lowercase letters, digits and hyphens. Failed setup removes the checkout and branch when only disposable output was produced; changed source or unknown ignored data remain with an explicit cleanup error.
+It creates `.worktrees/<task-name>` on a new branch `<task-name>` from `main`, without a branch prefix, prepares an empty `.tmp/dev-instance`, runs the project's setup, and prints the absolute checkout, data and shared target paths. A task name describes the work, using lowercase letters, digits and hyphens. Failed setup removes the checkout and branch when only disposable output was produced; changed source or unknown ignored data remain with an explicit cleanup error.
 
 Setup commands receive the task's `VWATCH_HOME`, overriding an inherited home so setup cannot accidentally target the installed instance.
 
@@ -74,8 +74,8 @@ Merge and full-check temporary checkouts have their own ownership records and OS
 - **Never link folders between checkouts.** A junction or symlink from a worktree into another checkout (such as a shared `node_modules`) is followed by Git for Windows' `git worktree remove`, which deletes the target's contents. Each worktree installs its own dependencies.
 - **Prefer merge and delete from the primary checkout.** Windows may keep an emptied directory until the shell leaves it. Pending empty-directory cleanup is automatic after release, or can be retried with normal `delete`; it does not require `--force`.
 
-## Codex-managed checkouts
+## Pre-existing external checkouts
 
-A checkout created and attached by Codex is owned by the app lifecycle. Use its archive tool after checked landing and preserving needed ignored files; do not register it with this script solely to delete it. Then delete only its fully merged task branch from the primary checkout. `worktree.py list` includes these external checkouts with `managed: False` and `cleanup: app-or-external`, so an empty script-owned list cannot hide them.
+A checkout created outside the project script has no project cleanup ownership; do not add a marker to make the script remove it. `worktree.py list` includes these external checkouts with `managed: False` and `cleanup: app-or-external`, so an empty script-owned list cannot hide them.
 
-Keep each task on its manager's complete lifecycle. An archive error leaves cleanup unfinished: recover it through the app and report any remaining checkout rather than silently concluding the task. Verify both `git worktree list` and the task branch before reporting completion. Script-created task checkouts use `create` -> `merge` (or `delete`) without an additional merge-only helper.
+When the owner explicitly requests removal of a pre-existing external checkout, work from the primary checkout. Check uncommitted/untracked files and commits absent from `main`, preserve needed ignored files, and check for directory links and embedded repositories before removal. Use `git worktree remove` (with `--force` only for explicitly disposable contents), then `git branch -d` for its merged branch. If Git deregisters the checkout but leaves a directory behind, remove only the verified disposable remainder and report any blocked cleanup. Verify both `git worktree list` and the task branch before reporting completion. Script-created task checkouts use `create` -> `merge` (or `delete`) without an additional merge-only helper.

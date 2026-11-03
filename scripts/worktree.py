@@ -3,7 +3,7 @@
 
 Commands (``.vorch/workflows/worktree-workflow.md`` describes the workflow):
 
-- ``create <name>``: a new branch ``codex/<name>`` from ``main`` in ``.worktrees/<name>``,
+- ``create <name>``: a new branch ``<name>`` from ``main`` in ``.worktrees/<name>``,
   with a marker file, an optional port, and the project's setup commands.
 - ``list``: the managed worktrees with branch, port, and pending work.
 - ``merge <name>``: merge the branch into ``main`` and remove the worktree. Merges
@@ -38,7 +38,6 @@ import _worktree_cleanup as cleanup
 # --- Project configuration -------------------------------------------------------
 
 PRIMARY_BRANCH = "main"
-BRANCH_PREFIX = "codex/"
 WORKTREES_DIR_NAME = ".worktrees"
 MARKER_FILE_NAME = ".vorch-worktree"
 """JSON in each worktree's root (git-ignored): name, branch, port. Dev tooling reads it
@@ -315,7 +314,7 @@ class Worktrees:
     def require(self, name: str, *, recovering: bool = False) -> tuple[Path, str]:
         """Validate live ownership, or a recorded cleanup whose checkout is already gone."""
         path = self.path(name)
-        expected = BRANCH_PREFIX + name
+        expected = name
         marker = self.marker(path)
         record = self.record(path)
         if record and (record["kind"] != "task" or record.get("branch") != expected):
@@ -497,7 +496,7 @@ class Worktrees:
 
 def create(trees: Worktrees, args: argparse.Namespace) -> int:
     name: str = args.name
-    branch = BRANCH_PREFIX + name
+    branch = name
     path = trees.path(name)
     trees.sweep()
     if path.exists():

@@ -79,7 +79,7 @@ cargo run --target-dir (Join-Path $primaryRepo 'target')
 
 For the console use `cargo run --target-dir (Join-Path $primaryRepo 'target') --bin vWatch -- due --no-refresh`. `--data-dir` overrides `VWATCH_HOME`; continuations preserve the selected instance. Default application data belongs to the installed app, so keep the scratch override for development.
 
-**Worktrees:** before creating, merging or deleting a task checkout, read `.vorch/workflows/worktree-workflow.md`. Use `python scripts/worktree.py create|list|merge|delete <task-name>`; task branches use `codex/`. Merge completion includes checkout, disposable test-data and branch cleanup; partial cleanup fails and can be retried. Small changes can stay on `main`. Codex-managed checkouts use the app's attachment/archive lifecycle; do not delete one with a different worktree manager. The script's list also shows external checkouts; recover or report an archive failure before concluding a task.
+**Worktrees:** before creating, merging or deleting a task checkout, read `.vorch/workflows/worktree-workflow.md`. Use only `python scripts/worktree.py create|list|merge|delete <task-name>`; task checkouts live under `.worktrees/` and branches have the same task name, without a prefix. Merge completion includes checkout, disposable test-data and branch cleanup; partial cleanup fails and can be retried. Small changes can stay on `main`. The script's list also shows pre-existing external checkouts; their recovery is described in the workflow. Creation and cleanup follow AGENTS.md -> Git.
 
 **Complete checks and push:** there is no CI. `python scripts/check.py all` checks the current working tree; before checking or pushing an immutable commit read `.vorch/workflows/push-workflow.md`.
 
