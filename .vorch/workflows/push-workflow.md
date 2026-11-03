@@ -24,7 +24,7 @@ If `origin` has commits that `main` lacks, stop and ask the owner; do not rewrit
 
 Read the failed step log and reproduce the smallest relevant contract. Investigate even failures from another change; a passing retry does not explain a race. Fix source unless the intended contract changed or the test is demonstrably wrong. Commit bounded fixes through the hook after relevant checks pass.
 
-Repeat affected checks while fixing; repeat the complete immutable check when the checked commit changes. Interrupted runs are incomplete: retain logs and inspect surviving checkouts before cleanup. Never sweep another run's directory.
+Repeat affected checks while fixing; repeat the complete immutable check when the checked commit changes. Interrupted runs are incomplete; logs stay in the primary checkout. Merge and full-check helpers record ownership and hold a per-checkout OS lock: subsequent lifecycle commands reclaim only recorded private checkouts whose lock is free. Active or unrecorded directories are preserved. An incomplete cleanup fails the command; see `worktree-workflow.md` for recovery.
 
 ## Report
 
