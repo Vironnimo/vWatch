@@ -134,6 +134,8 @@ Counts below are protocol design targets confirmed by command/contract tests, no
 
 There is no mandatory status/preflight call, dry run before a save, or verification read after a successful mutation. A save returns its result and warnings. First cards use a complete document without `--merge`; incremental updates use `--merge` and preserve whole nested fields and list item IDs.
 
+Project context/save pairs can run in parallel for different projects. Fetch portfolio context after all project saves have completed, including worker saves. Every new Card version included in the portfolio changes its Context Token, including an empty merge; it does not increment the saved brief's version. A Card saved during synthesis requires a fresh portfolio context read and reconciliation before the brief write. Saved `output` pages replay their original snapshot and cannot refresh a stale context. The guard and the independence of unrelated project Card writes are covered by `tests/concurrency.rs`.
+
 Common noun/verb aliases and case-insensitive enumerated values tolerate clear spelling variations. Unknown or ambiguous targets fail with candidate/recovery information instead of mutating a guessed project. The parser owns accepted aliases; `--help` is the command index rather than a second hand-maintained list in the Skill.
 
 ## GitHub collaboration facts
@@ -276,7 +278,7 @@ Job request/result files and output snapshots are different from usage metadata:
 | Skill description | Select operating vWatch, not coding its repository; avoids taking over unrelated tasks |
 | Skill calling/output sections | Default text, exact shell fallback and continuations; avoids forced JSON, late-output polling and repeated mutations |
 | Skill authority rules | Daily observation versus explicit owner changes; prevents invented decisions and unintended repository edits |
-| Skill card/brief recipes | Context reconciliation, first-card behavior and whole-field merge semantics; prevents stale overwrites and missing list entries |
+| Skill card/brief recipes | Complete all Card saves before reading portfolio context, then reconcile any later changes; first-card behavior and whole-field merge semantics prevent stale overwrites and missing list entries |
 | Run start and repair instructions | Reflect before each reviewed card and synthesize across all projects, including when reports are current; a freshness check must not become an ideation skip |
 | Field guides | Every schema field, evidence and word limits; avoids invented payloads and generic filler |
 | Feedback/task rules | Stable item IDs, rejection/snooze semantics and reported versus confirmed completion; prevents repeated unwanted suggestions and false completion |

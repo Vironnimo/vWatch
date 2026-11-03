@@ -4,7 +4,7 @@ This guide covers the cross-project brief: today's focus, shared findings, the u
 
 ## Read the full context
 
-Run `vwatch portfolio context` and follow every output page before writing. Keep its context token. The context includes compact cards and facts, tracked tasks, warning acknowledgements, reactions, parked ideas, the previous brief and `owner_last_opened`.
+Finish all pending card saves, including parallel workers, before running `vwatch portfolio context`; follow every output page before writing. Keep its context token. If you save another card included in the portfolio, fetch and read fresh portfolio context before saving the brief. The context includes compact cards and facts, tracked tasks, warning acknowledgements, reactions, parked ideas, the previous brief and `owner_last_opened`.
 
 A card the previous brief already built on appears as a summary (`detail: summary`): headline, next step, usage and the titles and IDs of its items. For details such as a suggestion's evidence or a question's options, run `vwatch portfolio context --project <project-id>`, repeating `--project` for several; it returns those projects in full with the same token. `retained_proposals` lists titles; `vwatch proposals` shows their full text.
 

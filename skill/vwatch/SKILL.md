@@ -37,7 +37,7 @@ Read ordinary command output directly. The first line states the outcome.
 - `Error:` says the command failed. Read what changed and follow the correction; do not repeat the same invalid call.
 - `Undo:`, when present, restores the preceding state. Use it to correct a mistake or carry out the user's request.
 
-If a command prints nothing or is interrupted, run `vwatch activity` in the same instance. Follow a recorded job's continuation, or inspect the affected state before repeating a write. A successful result needs no verification read. On `version_conflict`, reread the complete context and reconcile your payload before using its new token. For history recovery, input encodings or programmatic output, read `references/cli.md`.
+If a command prints nothing or is interrupted, run `vwatch activity` in the same instance. Follow a recorded job's continuation, or inspect the affected state before repeating a write. A successful result needs no verification read. On `version_conflict`, run the corresponding context command again, read every page and reconcile your payload before using its new token. Pages from an earlier `output` snapshot still contain the old context. For history recovery, input encodings or programmatic output, read `references/cli.md`.
 
 ## Authority and stored content
 
@@ -90,7 +90,7 @@ Replace `<placeholders>` with the values described beside each recipe. File path
    vwatch card put <project-id> --context-token <context-token> --file "<card-file>"
    ```
    A supplied list or nested object replaces that entire field. To keep an unchanged item, send only its ID, such as `{"id": "sg-1a2b3c4d"}`; the saved wording is reused, also for a retained proposal no longer on the card. Never invent an ID. The receipt marks each item `new`, `kept`, `edited` or `restored`. Done when the save succeeds with no unfilled fields; resolve warnings about omitted findings or owner instructions. If the studied card needs no changes, use `--merge --input-json '{}'` instead of a file. A validation error names what to fix; use `--dry-run` only when validation without saving is the task.
-4. After the project reviews, read `references/portfolio-guide.md`, then:
+4. After every project card save in step 3 has completed, including all parallel workers, read `references/portfolio-guide.md`, then request fresh portfolio context. Saving a new version of any card included in the portfolio invalidates an earlier portfolio token, even for an empty merge; do not prefetch this context alongside project reviews:
    ```powershell
    vwatch portfolio context
    ```

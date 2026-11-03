@@ -26,7 +26,8 @@ Source: `skill/vwatch/SKILL.md`. General rationale: `docs/agent-interface.md` ->
 | `For an unfinished job, follow` | A returned job token establishes ongoing work, not completion. |
 | `If a command prints nothing or is interrupted` | Recover a lost response from recorded activity before risking duplicate effects. |
 | `A successful result needs no verification read.` | The receipt already supplies outcome and warnings; routine extra reads add calls without resolving uncertainty. |
-| `On` `version_conflict`, reread the complete context | A fresh token alone does not reconcile later owner instructions or another agent's work. |
+| `On` `version_conflict`, run the corresponding context command again | A fresh token alone does not reconcile later owner instructions or another agent's work; rerun the context read before reconciling the payload. |
+| `Pages from an earlier` `output` `snapshot still contain the old context.` | Paging replays saved output (`src/cli_paging.rs`); continuing an earlier snapshot cannot recover from a stale Context Token. |
 | `A daily run authorizes fact refreshes, card and brief writes` | Distinguish interpretation/run tracking from owner decisions. |
 | `Change watched projects, goals, status, ideas, ratings, answers, warning acknowledgements, settings and task assignments when the user requests that change.` | Prevent an observation run from inventing ratings, assignments or project intent. |
 | `To rename or reconnect a project, update the existing record` | Preserve stable identity, cards, reactions, tasks and history. |
@@ -42,6 +43,8 @@ Source: `skill/vwatch/SKILL.md`. General rationale: `docs/agent-interface.md` ->
 | `A supplied list or nested object replaces that entire field.` | Prevent incremental writes from unintentionally dropping sibling entries. |
 | `Never invent an ID.` | Preserve owner reactions and assignments attached to retained items; the 2026-10-20 follow-up documents an invented ID previously accepted silently. |
 | `Done when the save succeeds with no unfilled fields` | A successful write can still leave schema growth unresolved and the card due. |
+| `After every project card save in step 3 has completed, including all parallel workers` | The owner reported Nabu fetching portfolio context alongside project contexts and then hitting `version_conflict` after three Card saves; state the dependency before the context command. |
+| `Saving a new version of any card included in the portfolio invalidates an earlier portfolio token, even for an empty merge` | `src/store/documents.rs::context_token` includes current Card identity/content, so unchanged wording saved as a new version also invalidates that token; explain why prefetching is wasted work. |
 | `For a new project-specific idea, read that project's context` | Write to the owning card and refresh portfolio context after that change instead of saving against an obsolete token. |
 | `A current, unchanged brief needs no write unless repairing a recorded failure` | Repaired failures need an explicit saved review while ordinary unchanged synthesis needs no extra version. |
 | `complete` confirms current reports and readable facts, not the reflection | Separate machine-verifiable freshness from the agent's actual synthesis work. |
@@ -81,6 +84,8 @@ Sources: `skill/vwatch/references/card-guide.md`, `skill/vwatch/references/portf
 | Card guide: `Inspect just enough relevant code or documentation to check that it is not already implemented.` | Ideas need evidence of a missing benefit, not a requirement that their solution already appear in a plan. |
 | Card guide: `Use commands taken from the project's files` | A copied handbook command must be grounded in that project's real interface. |
 | Portfolio guide: `Opening alone does not prove it was read.` | Visits cannot silently acknowledge the owner's unread baseline. |
+| Portfolio guide: `Finish all pending card saves, including parallel workers, before running` | The guide's standalone context recipe shares the daily-run ordering; reading a token before the Card saves creates an avoidable conflict. |
+| Portfolio guide: `If you save another card included in the portfolio, fetch and read fresh portfolio context before saving the brief.` | A project-specific idea saved during synthesis changes its inputs and invalidates the earlier token; see `docs/agent-interface.md` -> Call sequences. |
 | Portfolio guide: `Check every number, date and state against` | Summarized cards can be outdated or missing valid measurements. |
 | Portfolio guide: `Do this in every daily run, even when no report is due.` | A freshness check alone cannot perform synthesis. |
 | Portfolio guide: `A missing integration, shared format or identifier is design work` | Do not reject a useful opportunity merely because its implementation remains unresolved; see the dated 2026-10-08 reflection follow-up. |
