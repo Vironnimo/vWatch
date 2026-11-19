@@ -27,7 +27,7 @@ Use 1,000 physical lines as a soft source-file review threshold, not an automati
 
 **Observation boundary:** facts are measured, interpretation is authored. Repository measurements are read-only; unknown or incomplete values stay distinguishable from zero. Fingerprints decide whether interpretation needs renewal, not whether every informational measurement changed (repository-facts map).
 
-**Owner authority:** feedback, project intent, goals and assignments are owner decisions. Daily Runs observe repositories and update interpretation; they cannot invent those decisions. Agent Task reports await owner confirmation. Explicit read acknowledgement, visits and data refresh are separate actions (application map).
+**Owner authority:** feedback, project intent, goals and assignments are owner decisions. Daily Runs observe repositories and update interpretation; they cannot invent those decisions. Agent Task reports await owner confirmation. Visits move the read baseline; data refresh and plain reads do not (application map).
 
 **Consistency:** persisted identity survives renaming and relinking. Context Tokens and revision guards reject stale writes; Undo preserves later work. SQLite transactions and history triggers keep current state and its journal consistent (persistence map).
 
@@ -108,4 +108,4 @@ The owner's morning read should get shorter and decisions easier. Re-entry, answ
 
 The repository is public on GitHub as `Vironnimo/vWatch` under the MIT License since 2026-10-24, by the owner's decision; the README, `.github/` and community files are its public face. Pushes and releases happen only on the owner's request. The owner approved Vorch task worktrees on 2026-10-23; this replaces the earlier main-only development rule. The shared build directory and checkout-local build/log/live-instance scratch remain explicit vWatch adaptations; test fixture data follows Vorch's external isolation convention. Author identity for development is Julian B. <virojb@web.de>, confirmed by the owner on the same date.
 
-Cross-domain recovery and historical-data preservation are owned by persistence; output recovery is owned by agent-interface. Window polling is transport freshness, not acknowledgement of new reports. Read the relevant map before changing any of these boundaries.
+Cross-domain recovery and historical-data preservation are owned by persistence; output recovery is owned by agent-interface. Window polling is transport freshness, not a visit. Read the relevant map before changing any of these boundaries.

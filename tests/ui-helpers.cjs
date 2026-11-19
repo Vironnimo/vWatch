@@ -46,7 +46,7 @@ const expose = `globalThis.ui = {
   note: id => { noteFor = id; },
   answer: id => { answering = id; },
   render, blockIdeas, blockRecent, openProject, closeProject, startIdeaRound, ideaRoundStep, taskPrompt, assignTask, copyTask, changeTaskStatus, toggleModule,
-  openSnooze, saveSnooze, rated, saveWarning, risk, markChangesRead,
+  openSnooze, saveSnooze, rated, saveWarning, risk,
   openPanel, closePanel, editProject, cancelProjectEdit, pickProjectFolder, saveProjectEdit,
   removeProject, removeIdea
 };`;

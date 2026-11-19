@@ -12,7 +12,7 @@ fn morning_run_cycle() {
         json!([{"id": "demo", "name": "demo", "reason": "no_card"}])
     );
     assert_eq!(due["portfolio"]["due"], true);
-    let saved = svc.put_card("demo", card(), false, false).unwrap();
+    let saved = common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     assert!(saved["items"][0]["id"].as_str().unwrap().starts_with("sg-"));
     assert_eq!(svc.due(14, true).unwrap()["projects"], json!([]));
     std::fs::write(repo.join("f0.txt"), "more\n").unwrap();
@@ -45,7 +45,9 @@ fn morning_run_cycle() {
         .unwrap()
         .remove("category");
     svc.store().rewrite_latest_card("demo", &older).unwrap();
-    let entry = json!({"id": "demo", "name": "demo", "reason": "new_fields", "new_fields": ["suggestions[].category", "suggestions[].done_when", "handbook"]});
+    // proposal gaps belong to the idea pass and never make the card due
+    let entry =
+        json!({"id": "demo", "name": "demo", "reason": "new_fields", "new_fields": ["handbook"]});
     assert_eq!(svc.due(14, true).unwrap()["projects"][0], entry);
     assert_eq!(
         svc.context("demo").unwrap()["new_fields"],
@@ -89,22 +91,22 @@ fn portfolio_checks_project_ids_and_is_due_each_day() {
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
     svc.put_card("demo", card(), false, false).unwrap();
-    let mut brief =
-        json!({"greeting": "Moin", "focus": [{"project": "ghost", "title": "x", "why": "y"}]});
+    let mut brief = json!({"greeting": "Moin", "park_or_revive": [{"project": "ghost", "verdict": "park", "why": "y"}]});
     let err = svc.put_portfolio(brief.clone(), false, false).unwrap_err();
     assert_eq!(err.code, "unknown_project");
-    let four = json!({"greeting": "Moin", "focus": vec![brief["focus"][0].clone(); 4]});
-    assert!(svc
-        .put_portfolio(four, false, false)
-        .unwrap_err()
-        .message
-        .contains("focus: List has 4 items; limit is 3"));
     assert!(err.hint.unwrap().contains("demo"));
-    brief["focus"][0]["project"] = json!("demo");
-    brief["synergies"] = json!([{"title":"Suche teilen", "why":"Leichter finden", "category":"idea", "projects":["demo"]}]);
+    brief["park_or_revive"][0]["project"] = json!("demo");
     svc.put_portfolio(brief, false, false).unwrap();
+    svc.put_proposals(
+        None,
+        json!({"synergies": [{"title":"Suche teilen", "why":"Leichter finden", "category":"idea", "projects":["demo"]}]}),
+        false,
+    )
+    .unwrap();
     assert_eq!(svc.due(14, true).unwrap()["portfolio"]["due"], false);
+    // A brief written before a status field existed is due once; proposal gaps are the idea pass's.
     let mut old = svc.portfolio().unwrap()["portfolio"].clone();
+    old.as_object_mut().unwrap().remove("attention_note");
     old["synergies"][0]
         .as_object_mut()
         .unwrap()
@@ -116,10 +118,10 @@ fn portfolio_checks_project_ids_and_is_due_each_day() {
     );
     assert_eq!(
         svc.portfolio_context(&[]).unwrap()["new_fields"],
-        json!(["synergies[].category"])
+        json!(["attention_note"])
     );
-    old["synergies"][0]["category"] = json!("idea");
-    svc.put_portfolio(old, false, false).unwrap();
+    svc.put_portfolio(json!({"attention_note": ""}), true, false)
+        .unwrap();
     // a card change the brief does not build on leaves it current; one it builds on makes it due
     // Writes within one clock tick must still compare with the card the brief read.
     svc.put_card(
@@ -188,22 +190,21 @@ fn parked_ideas_and_the_week_review_reach_the_brief() {
     svc.put_portfolio(json!({"greeting": "Moin"}), false, false)
         .unwrap();
     assert_eq!(svc.add_idea("  ").unwrap_err().code, "invalid_idea");
-    // a parked idea makes the brief due until a brief assesses it
+    // a parked idea waits for the idea pass; it does not make the status brief due
     let id = svc.add_idea("Ein Stromzähler-Dashboard").unwrap()["id"]
         .as_i64()
         .unwrap();
-    assert_eq!(
-        svc.due(14, true).unwrap()["portfolio"]["reason"],
-        "owner_idea"
-    );
-    let ctx = svc.portfolio_context(&[]).unwrap();
+    assert_eq!(svc.due(14, true).unwrap()["portfolio"]["due"], false);
+    let ideas = svc.ideas_context().unwrap();
     assert_eq!(
         (
-            ctx["owner_ideas"][0]["text"].as_str(),
-            ctx["owner_ideas"][0]["checked"].as_bool()
+            ideas["owner_ideas"][0]["text"].as_str(),
+            ideas["owner_ideas"][0]["checked"].as_bool()
         ),
         (Some("Ein Stromzähler-Dashboard"), Some(false))
     );
+    let ctx = svc.portfolio_context(&[]).unwrap();
+    assert!(ctx.get("owner_ideas").is_none());
     // the clock stands on Wednesday 2026-09-30, so the review looks back on the week before
     assert_eq!(
         ctx["review_week"],
@@ -231,38 +232,39 @@ fn parked_ideas_and_the_week_review_reach_the_brief() {
     assert_eq!(ctx["projects"][0]["facts"]["commits_review_week"], 0);
     let check =
         json!({"idea": id, "verdict": "fold_in", "fits": ["demo"], "why": "Passt in demo."});
-    let with = |c: &Value| json!({"greeting": "Moin", "idea_checks": [c]});
+    let with = |c: &Value| json!({"idea_checks": [c]});
     let altered = |key: &str, value: Value| {
         let mut c = check.clone();
         c[key] = value;
         with(&c)
     };
     assert_eq!(
-        svc.put_portfolio(altered("idea", json!(99)), false, false)
+        svc.put_proposals(None, altered("idea", json!(99)), false)
             .unwrap_err()
             .code,
         "unknown_idea"
     );
     assert_eq!(
-        svc.put_portfolio(altered("fits", json!(["ghost"])), false, false)
+        svc.put_proposals(None, altered("fits", json!(["ghost"])), false)
             .unwrap_err()
             .code,
         "unknown_project"
     );
-    let mut brief = with(&check);
-    brief["week_review"] = json!({"week": "2026-W39", "done": ["Release 1.0"], "stalled": [], "time_note": "Fast alles ging in demo."});
+    svc.put_proposals(None, with(&check), false).unwrap();
+    let brief = json!({"greeting": "Moin", "week_review": {"week": "2026-W39", "done": ["Release 1.0"], "stalled": [], "time_note": "Fast alles ging in demo."}});
     svc.put_portfolio(brief, false, false).unwrap();
     assert_eq!(svc.due(14, true).unwrap()["portfolio"]["due"], false);
-    let ctx = svc.portfolio_context(&[]).unwrap();
     assert_eq!(
-        (
-            ctx["owner_ideas"][0]["checked"].as_bool(),
-            ctx["review_week"]["due"].as_bool()
-        ),
-        (Some(true), Some(false))
+        svc.ideas_context().unwrap()["owner_ideas"][0]["checked"],
+        true
+    );
+    assert_eq!(
+        svc.portfolio_context(&[]).unwrap()["review_week"]["due"],
+        false
     );
     // a later brief that week keeps the review; the next week needs a new one
-    svc.put_portfolio(with(&check), false, false).unwrap();
+    svc.put_portfolio(json!({"greeting": "Moin"}), false, false)
+        .unwrap();
     assert_eq!(
         svc.portfolio().unwrap()["portfolio"]["week_review"]["week"],
         "2026-W39"
@@ -290,92 +292,6 @@ fn parked_ideas_and_the_week_review_reach_the_brief() {
     );
     assert_eq!(svc.remove_idea(id).unwrap()["removed"], id);
     assert_eq!(svc.remove_idea(id).unwrap()["already_removed"], true);
-}
-
-#[test]
-fn quiet_active_projects_take_turns_for_an_idea_review() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (svc, clock) = service(tmp.path());
-    for name in ["alpha", "beta", "gamma", "delta"] {
-        let repo = common::make_repo(tmp.path(), name, &["2026-09-29T10:00:00"]);
-        svc.add_project(repo.to_str().unwrap(), None, None).unwrap();
-        svc.put_card(name, card(), false, false).unwrap();
-    }
-    svc.set_status("delta", Some("parked"), None).unwrap();
-    svc.put_card("delta", card(), false, false).unwrap();
-    let reviews = |svc: &vwatch::VWatch| -> Vec<String> {
-        svc.due(14, false).unwrap()["projects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|p| p["reason"] == "idea_review")
-            .map(|p| p["id"].as_str().unwrap().to_owned())
-            .collect()
-    };
-    assert!(reviews(&svc).is_empty(), "fresh cards wait");
-    // A week later two active projects are due for new ideas; saving them makes no other one due that day.
-    clock.advance(Duration::days(7));
-    let first = reviews(&svc);
-    assert_eq!(first.len(), 2);
-    assert!(
-        !first.contains(&"delta".to_owned()),
-        "parked projects are left alone"
-    );
-    for id in &first {
-        svc.put_card(id, card(), false, false).unwrap();
-    }
-    assert!(reviews(&svc).is_empty());
-    // The rotation moves on the next day to the project still waiting.
-    clock.advance(Duration::days(1));
-    let next = reviews(&svc);
-    assert!(
-        !next.is_empty() && next.iter().all(|id| !first.contains(id)),
-        "{next:?}"
-    );
-}
-
-#[test]
-fn unfinished_focus_survives_a_rewrite_in_the_same_clock_tick() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (svc, _) = service(tmp.path());
-    svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
-        .unwrap();
-    svc.put_card("demo", card(), false, false).unwrap();
-    let written = svc
-        .put_portfolio(
-            json!({"greeting":"Moin", "focus":[{
-                "project":"demo", "title":"Export prüfen", "why":"Fehlende Zeilen finden"
-            }]}),
-            false,
-            false,
-        )
-        .unwrap();
-    let id = written["portfolio"]["focus"][0]["id"].as_str().unwrap();
-    assert_eq!(
-        svc.state(false).unwrap()["brief_persistence"]["dropped_focus"],
-        json!([])
-    );
-    svc.put_portfolio(json!({"focus":[]}), true, false).unwrap();
-    let dropped = svc.state(false).unwrap()["brief_persistence"]["dropped_focus"].clone();
-    assert_eq!(dropped.as_array().unwrap().len(), 1);
-    assert_eq!(dropped[0]["id"], id);
-    assert_eq!(
-        svc.portfolio_context(&[]).unwrap()["brief_persistence"]["dropped_focus"],
-        dropped
-    );
-    svc.put_portfolio(json!({"focus":[{"id":id}]}), true, false)
-        .unwrap();
-    assert_eq!(
-        svc.state(false).unwrap()["brief_persistence"]["dropped_focus"],
-        json!([])
-    );
-    // Rating the focus while current keeps its completion when it leaves again.
-    svc.set_feedback(id, Some("done"), None).unwrap();
-    svc.put_portfolio(json!({"focus":[]}), true, false).unwrap();
-    assert_eq!(
-        svc.state(false).unwrap()["brief_persistence"]["dropped_focus"],
-        json!([])
-    );
 }
 
 #[test]

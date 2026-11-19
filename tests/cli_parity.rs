@@ -50,7 +50,7 @@ fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     let (svc, _) = common::service(&home);
     svc.add_project(repo.to_str().unwrap(), Some("demo"), Some("Demo"))
         .unwrap();
-    svc.put_card("demo", common::card(), false, false).unwrap();
+    common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     (temp, home)
 }
 
@@ -65,11 +65,11 @@ fn overview_project_details_search_visits_and_settings_are_available_without_the
     );
     let state = ok(&home, &["overview"]);
     assert!(state["projects"][0]["history"].is_array());
-    assert!(state["changes"]["token"].is_string());
+    assert!(state["changes"]["has_baseline"].is_boolean());
     assert!(state["run_status"].is_object());
     let project = ok(&home, &["project", "get", "demo"]);
     assert_eq!(project["project"]["card"]["headline"], "Alles ruhig");
-    assert_eq!(project["project"]["history"].as_array().unwrap().len(), 1);
+    assert_eq!(project["project"]["history"].as_array().unwrap().len(), 2);
     assert!(project["project"]["warnings"].is_array());
     let results = ok(&home, &["projects", "ls", "--search", "TESTPROJEKT"]);
     assert_eq!(results["projects"].as_array().unwrap().len(), 1);
@@ -257,16 +257,175 @@ fn owner_feedback_warning_and_digest_commands_preserve_explicit_intent() {
     assert_eq!(code, 1);
     assert_eq!(invalid["error"]["code"], "warning_not_present");
 
-    let changes = ok(&home, &["changes", "show"]);
-    let token = changes["changes"]["token"].as_str().unwrap();
-    let read = ok(&home, &["changes", "read", "--token", token]);
-    assert_eq!(read["changes"]["has_baseline"], true);
+    assert_eq!(
+        ok(&home, &["changes", "show"])["changes"]["has_baseline"],
+        false
+    );
+    ok(&home, &["overview", "--visit"]);
+    assert_eq!(
+        ok(&home, &["changes", "show"])["changes"]["has_baseline"],
+        true
+    );
+}
+
+fn ideas_token(home: &Path) -> String {
+    ok(home, &["ideas", "context"])["projects"][0]["context_token"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn the_idea_pass_saves_proposals_apart_from_status_through_cli() {
+    let (temp, home) = fixture();
+    let ideas = ok(&home, &["ideas", "context"]);
+    let project = &ideas["projects"][0];
+    assert_eq!(project["id"], "demo");
+    assert_eq!(project["card"]["suggestions"][0]["title"], "Dark Mode");
+    assert!(ideas.get("facts").is_none() && project.get("facts").is_none());
+    let kept = project["card"]["suggestions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let token = project["context_token"].as_str().unwrap().to_owned();
+    let portfolio_token = ideas["portfolio_token"].as_str().unwrap().to_owned();
+    let due_before = ok(&home, &["due", "--no-refresh"]);
+
+    let file = temp.path().join("suggestions.json");
+    std::fs::write(&file, json!({"suggestions": [{"id": kept}, {"category": "idea", "type": "feature", "title": "Exportvorschau", "why": "Vor dem Export sehen, was ankommt.", "done_when": "Vorschau zeigt die ersten Zeilen."}]}).to_string()).unwrap();
+    let saved = ok(
+        &home,
+        &[
+            "ideas",
+            "put",
+            "--project",
+            "demo",
+            "--context-token",
+            &token,
+            "--file",
+            file.to_str().unwrap(),
+        ],
+    );
+    let changes: Vec<&str> = saved["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["change"].as_str().unwrap())
+        .collect();
+    assert_eq!(changes, ["kept", "new"]);
+    assert_eq!(
+        ok(&home, &["due", "--no-refresh"]),
+        due_before,
+        "proposals never change what is due"
+    );
+
+    // A project save changes the brief's token; proposals then need an existing brief.
     let (code, stale) = machine(
         &home,
-        &["changes", "read", "--token", "not-a-current-snapshot"],
+        &[
+            "ideas",
+            "put",
+            "--portfolio",
+            "--context-token",
+            &portfolio_token,
+            "--input-json",
+            r#"{"new_apps": []}"#,
+        ],
     );
     assert_eq!(code, 1);
-    assert_eq!(stale["error"]["code"], "stale_changes");
+    assert_eq!(stale["error"]["code"], "version_conflict");
+    let fresh = ok(&home, &["ideas", "context"])["portfolio_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (code, missing) = machine(
+        &home,
+        &[
+            "ideas",
+            "put",
+            "--portfolio",
+            "--context-token",
+            &fresh,
+            "--input-json",
+            r#"{"new_apps": []}"#,
+        ],
+    );
+    assert_eq!(code, 1);
+    assert_eq!(
+        missing["error"]["code"], "nothing_to_merge",
+        "no brief exists yet"
+    );
+
+    let token = ideas_token(&home);
+    let (code, foreign) = machine(
+        &home,
+        &[
+            "ideas",
+            "put",
+            "--project",
+            "demo",
+            "--context-token",
+            &token,
+            "--input-json",
+            r#"{"headline": "Neu"}"#,
+        ],
+    );
+    assert_eq!(
+        (code, foreign["error"]["code"].as_str()),
+        (1, Some("invalid_card")),
+        "{foreign}"
+    );
+
+    let card_file = temp.path().join("card.json");
+    std::fs::write(
+        &card_file,
+        json!({"headline": "Neu", "suggestions": []}).to_string(),
+    )
+    .unwrap();
+    let context = ok(&home, &["context", "demo"]);
+    let (code, refused) = machine(
+        &home,
+        &[
+            "card",
+            "put",
+            "demo",
+            "--merge",
+            "--context-token",
+            context["context_token"].as_str().unwrap(),
+            "--file",
+            card_file.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 1);
+    assert_eq!(refused["error"]["code"], "invalid_card");
+    assert!(
+        refused["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("ideas put --project demo"),
+        "{refused}"
+    );
+    let shown = ok(&home, &["card", "show", "demo"])["card"].clone();
+    assert_eq!(shown["suggestions"].as_array().unwrap().len(), 2);
+    // Echoing the stored proposals unchanged is a status write.
+    let echo = json!({"headline": "Neu", "suggestions": shown["suggestions"]}).to_string();
+    ok(
+        &home,
+        &[
+            "card",
+            "put",
+            "demo",
+            "--merge",
+            "--context-token",
+            context["context_token"].as_str().unwrap(),
+            "--input-json",
+            &echo,
+        ],
+    );
+    assert_eq!(
+        ok(&home, &["card", "show", "demo"])["card"]["suggestions"],
+        shown["suggestions"]
+    );
 }
 
 #[test]
@@ -432,9 +591,9 @@ fn removed_projects_ideas_and_saved_documents_can_be_restored() {
     ok(&home, &undo_args);
     assert_eq!(ok(&home, &["card", "show", "demo"])["card"], before["card"]);
     let history = ok(&home, &["card", "history", "demo"]);
-    assert_eq!(history["versions"].as_array().unwrap().len(), 3);
+    assert_eq!(history["versions"].as_array().unwrap().len(), 4);
     assert_eq!(
-        ok(&home, &["card", "show", "demo", "--version", "2"])["card"]["headline"],
+        ok(&home, &["card", "show", "demo", "--version", "3"])["card"]["headline"],
         "Changed"
     );
 
@@ -567,7 +726,7 @@ fn all_added_commands_have_readable_output_and_errors_do_not_require_help() {
         "feedback restore",
         "tasks confirm",
         "warnings acknowledge",
-        "changes read",
+        "ideas put",
         "settings update",
         "card history",
         "projects restore",

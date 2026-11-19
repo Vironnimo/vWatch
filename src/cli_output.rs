@@ -11,7 +11,9 @@ pub(super) fn human(command: &str, data: &Value, data_dir: &std::path::Path) -> 
         "card.compare" | "portfolio.compare" | "context" | "portfolio.context" | "card.show"
         | "portfolio.show" | "card.put" | "portfolio.put" | "card.restore"
         | "portfolio.restore" | "card.history" | "portfolio.history" | "schema.card"
-        | "schema.portfolio" => documents::render(command, data, data_dir, &mut out),
+        | "schema.portfolio" | "ideas.context" | "ideas.put" => {
+            documents::render(command, data, data_dir, &mut out)
+        }
         "facts.history" | "statistics" | "history.list" | "history.show" | "questions"
         | "proposals" | "facts.refresh" | "facts.show" | "due" | "overview" => {
             observations::render(command, data, &mut out)
@@ -58,7 +60,6 @@ pub(super) fn human(command: &str, data: &Value, data_dir: &std::path::Path) -> 
         | "warnings.acknowledge"
         | "warnings.clear"
         | "changes.show"
-        | "changes.read"
         | "settings.show"
         | "settings.update"
         | "undo"
@@ -80,7 +81,7 @@ pub(super) fn human(command: &str, data: &Value, data_dir: &std::path::Path) -> 
         );
         field(&mut out, "Query", &data["query"], 0);
     }
-    if matches!(command, "context" | "portfolio.context") {
+    if matches!(command, "context" | "portfolio.context" | "ideas.context") {
         if let Some(instruction) = data["next"]
             .as_str()
             .filter(|value| !value.starts_with("vwatch "))

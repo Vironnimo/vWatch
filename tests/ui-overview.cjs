@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { app, fixture } = require('./ui-helpers.cjs');
 
-const expose = `Object.assign(ui, { blockAttention, blockChanges, blockProjects, blockSafety, renderHandover, renderBoard,
+const expose = `Object.assign(ui, { blockProjects, blockSafety, renderHandover, renderBoard,
   signals, openTaskResult, searchEntries, pickResult,
   search: query => { searchQ = query; return searchResults(); },
 });`;
@@ -12,26 +12,133 @@ const task = (id, status, projects = ['sample']) => ({ id, status, projects, sou
 const countUnread = html => (html.match(/class="pill new">ungelesen</g) || []).length;
 const fold = (a, id, open) => a.dispatch('toggle', { target: { dataset: { fold: id }, open } });
 
-test('Today presents owner decisions and waiting work before suggestions and changes without project statistics', async () => {
+const proposal = (id, firstSeen, item = {}, extra = {}) => ({ id, scope: 'sample', kind: 'suggestion', first_seen: firstSeen, in_report: true,
+  item: { id, title: `Proposal ${id}`, why: `Why ${id}`, ...item }, ...extra });
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const clickRate = (a, id, value) => a.dispatch('click', { target: { closest: selector => selector === '[data-feed-rate]' ? { dataset: { feedItem: id, feedRate: value } } : null } });
+
+test('Discover shows new ideas before recommendations, then waiting work, Project voices and one routine line', async () => {
   const a = await app(undefined, expose), p = a.state.projects[0];
-  p.card.waiting_on_you = [{ id: 'q1', title: 'Choose the export format' }];
-  p.goal = 'Publish the reviewed version'; p.goal_due = a.state.today;
-  p.facts = facts({ weekly: [0, 2, 5] });
-  a.state.tasks = [task(1, 'blocked'), task(2, 'review'), task(3, 'assigned')];
-  a.state.portfolio = { greeting: 'A short morning overview', focus: [{ id: 'focus', project: 'sample', title: 'Continue the export work', why: 'The next useful step' }] };
-  a.state.changes = { has_baseline: true, token: 'read-v2', entries: [{ project: 'sample', kind: 'new', title: 'The export now works', target: { section: 'recent', date: '2026-10-27', title: 'The export now works', detail: 'Quotes: "safe" & <escaped>' } }] };
+  p.card.personality = 'I finally keep my exports in order';
+  p.facts = facts({ ci: { state: 'red' }, weekly: [0, 2, 5] });
+  a.state.tasks = [task(2, 'review'), task(1, 'blocked'), task(3, 'assigned')];
+  a.state.portfolio = { greeting: 'A short overview' };
+  a.state.changes = { has_baseline: true, since: '2026-10-05T12:00:00Z', entries: [{ project: 'sample', kind: 'new', title: 'The export now works', target: { section: 'recent', date: '2026-10-27', title: 'The export now works', detail: 'Quotes: "safe" & <escaped>' } }] };
+  a.state.proposals = [
+    proposal('rec', '2026-10-06T10:00:00Z', { category: 'recommendation' }),
+    proposal('idea', '2026-10-06T07:00:00Z', { category: 'idea' }),
+    proposal('app', '2026-10-06T09:00:00Z', { why: undefined, pitch: 'A pitch for a new app' }, { scope: '@portfolio', kind: 'new_app' }),
+    proposal('cleanup', '2026-10-06T11:00:00Z', { type: 'cleanup' }),
+    proposal('old', '2026-10-04T10:00:00Z', { category: 'idea' }),
+    proposal('gone', '2026-10-06T12:00:00Z', { category: 'idea' }, { in_report: false }),
+  ];
   await a.ui.load(false);
-  const html = a.node('#view').innerHTML, focus = html.indexOf('data-mod="focus"'), changes = html.indexOf('data-mod="changes"');
-  for (const text of ['Task 1', 'Task 2', 'Choose the export format', 'Publish the reviewed version']) {
-    assert.ok(html.indexOf(text) >= 0 && html.indexOf(text) < focus);
-  }
-  assert.ok(focus < changes);
+  const html = a.node('#view').innerHTML, at = text => html.indexOf(text);
+  assert.match(html, /Seit deinem letzten Besuch · 05\.10\.2026/);
+  assert.match(html, /A short overview/);
+  assert.match(html, /Neu seit deinem letzten Besuch <span class="count">3<\/span>/);
+  const order = ['Proposal app', 'Proposal idea', 'Proposal rec', 'Task 1', 'Task 2', 'I finally keep my exports in order', 'The export now works', 'class="feed-routine"'];
+  for (let i = 0; i < order.length; i++) assert.ok(at(order[i]) >= 0 && (i === 0 || at(order[i - 1]) < at(order[i])), order[i]);
+  assert.match(html, /A pitch for a new app/);
+  assert.match(html, /Neue App/);
+  assert.doesNotMatch(html, /Proposal cleanup|Proposal old|Proposal gone|Task 3/);
   assert.match(html, /data-digest-project="sample" data-digest-target="\{&quot;section&quot;:&quot;recent&quot;/);
   assert.match(html, /&lt;escaped&gt;/);
-  assert.doesNotMatch(html, /class="tile"|class="spark"|class="prog"|data-mod="projects"|data-mod="pulse"|data-mod="kpis"/);
-  assert.doesNotMatch(html, /Task 3/);
-  // the header already navigates; Today holds no second set of area links
-  assert.doesNotMatch(html, /data-nav=|overview-links/);
+  assert.doesNotMatch(html, /class="tile"|class="spark"|class="prog"|data-mod=/);
+});
+
+test('without new proposals Discover says so calmly and offers the three latest ideas', async () => {
+  const a = await app(undefined, expose);
+  a.state.changes = { has_baseline: true, since: '2026-10-06T12:00:00Z', entries: [] };
+  a.state.proposals = [1, 2, 3, 4, 5].map(n => proposal(`i${n}`, `2026-10-0${n}T08:00:00Z`, { category: 'idea' }))
+    .concat(proposal('rec', '2026-10-05T09:00:00Z', { category: 'recommendation' }));
+  a.state.feedback.i5 = { value: 'down', at: '2026-10-05T10:00:00Z' };
+  await a.ui.load(false);
+  let html = a.node('#view').innerHTML;
+  assert.match(html, /Seit deinem letzten Besuch ist nichts Neues dazugekommen\./);
+  assert.match(html, /Neueste Ideen/);
+  assert.ok(html.indexOf('Proposal i4') < html.indexOf('Proposal i3') && html.indexOf('Proposal i3') < html.indexOf('Proposal i2'));
+  assert.doesNotMatch(html, /Proposal i1|Proposal i5|Proposal rec|class="count"/);
+  // the very first start has no previous session, so nothing counts as new
+  a.state.changes = { has_baseline: false, since: '2026-10-01T00:00:00Z', entries: [] };
+  await a.ui.load(false);
+  html = a.node('#view').innerHTML;
+  assert.match(html, /Ab deinem nächsten Besuch erscheinen hier neue Vorschläge\./);
+  assert.match(html, /Neueste Ideen/);
+  assert.doesNotMatch(html, /Seit deinem letzten Besuch ·/);
+});
+
+test('rating in Discover sends the Ideas tab feedback call in one click and keeps the card in place', async () => {
+  const ideas = await app(undefined, expose);
+  ideas.state.prefs.style = 'ideas';
+  await ideas.ui.load(false);
+  await ideas.ui.setFeedback({ dataset: { item: 's1' } }, 'up');
+  const plain = value => JSON.parse(JSON.stringify(value));
+  const expected = plain(ideas.calls.find(c => c.command === 'set_feedback').args);
+  const a = await app(undefined, expose);
+  a.state.changes = { has_baseline: true, since: '2026-10-05T12:00:00Z', entries: [] };
+  a.state.proposals = [proposal('s1', '2026-10-06T08:00:00Z', { title: 'Suggestion', type: 'feature' })];
+  await a.ui.load(false);
+  clickRate(a, 's1', 'up');
+  await settle();
+  assert.deepEqual(plain(a.calls.filter(c => c.command === 'set_feedback').map(c => c.args)), [expected]);
+  const html = a.node('#view').innerHTML;
+  assert.match(html, /class="feed-card rated"/);
+  assert.match(html, /data-feed-rate="up" data-feed-item="s1" aria-pressed="true"/);
+  assert.doesNotMatch(html, /data-draft="s1"/);
+  clickRate(a, 's1', 'later');
+  await settle();
+  assert.equal(a.calls.filter(c => c.command === 'set_feedback').at(-1).args.until, '2026-10-14');
+  assert.match(a.node('#view').innerHTML, /data-feed-rate="later" data-feed-item="s1" aria-pressed="true"/);
+});
+
+test('Project voices speak in their own words, ordered by how much each Project has to say', async () => {
+  const a = await app(undefined, expose), base = structuredClone(fixture().projects[0]);
+  const sample = a.state.projects[0];
+  sample.card.personality = 'Small and steady';
+  sample.item_persistence = [{ kind: 'question', id: 'q1', title: 'Question 1', days: 9, versions: 4 }];
+  const busy = { ...structuredClone(base), id: 'busy', name: 'Busy' };
+  busy.card.headline = 'Imports finally run unattended';
+  const unread = { ...structuredClone(base), id: 'unread', name: 'Unread', card_unread: true }; unread.card.waiting_on_you = [];
+  const silent = { ...structuredClone(base), id: 'silent', name: 'Silent' }; silent.card.waiting_on_you = [];
+  a.state.projects.push(busy, unread, silent);
+  a.state.feedback.q3 = { value: 'later', at: a.state.today, snoozed_until: '2999-01-01' };
+  a.state.changes = { has_baseline: true, since: '2026-10-05T12:00:00Z', entries: [{ project: 'busy', kind: 'new', title: 'Unattended imports' }, { project: 'busy', kind: 'resolved', title: 'Old blocker' }] };
+  await a.ui.load(false);
+  const html = a.node('#view').innerHTML, voices = html.slice(html.indexOf('feed-voices'));
+  const busyAt = voices.indexOf('data-open="busy"'), sampleAt = voices.indexOf('data-open="sample"'), unreadAt = voices.indexOf('data-open="unread"');
+  assert.ok(busyAt >= 0 && busyAt < sampleAt && sampleAt < unreadAt);
+  assert.doesNotMatch(voices, /data-open="silent"/);
+  assert.match(voices, /class="voice-headline">Imports finally run unattended/);
+  assert.match(voices, /class="voice-line">„Small and steady“/);
+  assert.match(voices, /Unattended imports/);
+  assert.match(voices, /seit 9 Tagen offen/);
+  assert.match(voices, /data-round-start/);
+  assert.doesNotMatch(voices.slice(sampleAt, unreadAt), /Question 3/);
+});
+
+test('routine upkeep stays one quiet line that leads to the Projects tab', async () => {
+  const a = await app(undefined, expose), p = a.state.projects[0];
+  p.facts = facts({ has_remote: false, worktrees: { count: 6 } });
+  await a.ui.load(false);
+  assert.doesNotMatch(a.node('#view').innerHTML, /feed-routine/);
+  const missing = structuredClone(p); missing.id = 'missing'; missing.name = 'Missing project'; missing.facts = { is_git: false, error: 'path_missing' };
+  a.state.projects.push(missing);
+  p.facts = facts({ ci: { state: 'red' }, ahead: 40 });
+  await a.ui.load(false);
+  const html = a.node('#view').innerHTML, routine = html.slice(html.indexOf('class="feed-routine"'));
+  assert.match(routine, /1 Projekt mit fehlendem Ordner/);
+  assert.match(routine, /CI rot in 1 Projekt/);
+  assert.match(routine, /1 Projekt mit nicht gepushten Commits/);
+  assert.match(routine, /data-nav="board">Zu den Projekten</);
+  assert.doesNotMatch(html, /data-attention-project|class="tile"/);
+});
+
+test('the window never acknowledges a reading state itself', () => {
+  const fs = require('node:fs'), path = require('node:path'), folder = path.join(__dirname, '../ui');
+  for (const file of fs.readdirSync(folder).filter(file => file.endsWith('.js') || file.endsWith('.html'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(folder, file), 'utf8'), /mark_changes_read|data-changes-read|changes\.token/, file);
+  }
 });
 
 test('Projects preserve the project voice and factual headline and leave statistics in detail views', async () => {
@@ -48,46 +155,6 @@ test('Projects preserve the project voice and factual headline and leave statist
   assert.doesNotMatch(html, /class="spark"|class="prog"|87 %|data-mod="pulse"|data-mod="kpis"/);
   assert.match(html, /<details class="reference-fold" data-fold="history">/);
   assert.match(html, /<details class="reference-fold" data-fold="facts">/);
-});
-
-test('Today surfaces failed checks and missing folders while ordinary repository activity stays quiet', async () => {
-  const a = await app(undefined, expose), p = a.state.projects[0];
-  p.card.waiting_on_you = [];
-  p.facts = facts({ has_remote: false, ahead: 40, dirty: { files: 700, lines_added: 200000 }, worktrees: { count: 6 } });
-  await a.ui.load(false);
-  assert.match(a.ui.blockAttention(), /Gerade wartet nichts auf dich/);
-  const missing = structuredClone(p); missing.id = 'missing'; missing.name = 'Missing project'; missing.facts = { is_git: false, error: 'path_missing' };
-  a.state.projects.push(missing);
-  p.facts.ci = { state: 'red' };
-  await a.ui.load(false);
-  const html = a.ui.blockAttention();
-  assert.match(html, /CI rot/);
-  assert.match(html, /Ordner fehlt/);
-  assert.match(html, /data-attention-project="sample" data-attention-tab="history" data-attention-anchor="facts"/);
-  assert.match(html, /data-attention-project="missing" data-attention-tab="history" data-attention-anchor="facts"/);
-  assert.doesNotMatch(html, /Gerade wartet nichts auf dich|700|40 lokale|6 Worktrees/);
-});
-
-test('Today names lasting growing risks and how long questions wait, and hides postponed questions', async () => {
-  const a = await app(undefined, expose), p = a.state.projects[0];
-  p.facts = facts({ ahead: 11 });
-  p.risk_streaks = [{ kind: 'unpushed', since: '2026-01-01T08:00:00Z', days: 12, at_least: true, then: { commits: 7 }, now: { commits: 11 }, trend: 'growing' }];
-  p.card.waiting_on_you = [{ id: 'q-old', title: 'Pick the mail provider', options: [{ title: 'Own server' }, { title: 'Relay' }], recommended: 2 },
-    { id: 'q-later', title: 'Decide the release name' }];
-  p.item_persistence = [{ kind: 'question', id: 'q-old', title: 'Pick the mail provider', days: 9, versions: 4 }];
-  a.state.feedback = { 'q-later': { value: 'later', at: a.state.today, snoozed_until: '2999-01-01' } };
-  await a.ui.load(false);
-  const html = a.ui.blockAttention();
-  assert.match(html, /Wächst/);
-  assert.match(html, /11 Commits nicht gepusht, vorher 7/);
-  assert.match(html, /seit mindestens 12 Tagen/);
-  assert.match(html, /Pick the mail provider/);
-  assert.match(html, /seit 9 Tagen offen/);
-  assert.doesNotMatch(html, /Decide the release name/);
-  // a short or shrinking streak is ordinary work and stays quiet
-  p.risk_streaks[0].days = 3;
-  await a.ui.load(false);
-  assert.doesNotMatch(a.ui.blockAttention(), /Wächst/);
 });
 
 test('attention follows owner action rather than dirty file counts, local commits or missing remotes', async () => {
@@ -141,24 +208,6 @@ test('project and activity unread markers follow the explicit reading state acro
   await a.ui.load(true);
   assert.equal(countUnread(a.ui.blockProjects()), 0);
   assert.equal(countUnread(a.ui.blockRecent()), 0);
-  assert.equal(a.calls.filter(c => c.command === 'mark_changes_read').length, 0);
-});
-
-test('unread handbook or voice edits keep the explicit read action even without digest entries', async () => {
-  const a = await app(undefined, expose);
-  a.state.projects[0].card_unread = true;
-  a.state.changes = { has_baseline: true, token: 'semantic-reading-state', entries: [] };
-  await a.ui.load(false);
-  let html = a.ui.blockChanges();
-  assert.match(html, /ungelesene Änderungen/);
-  assert.match(html, /data-open="sample"/);
-  assert.match(html, /data-changes-read="semantic-reading-state"/);
-  assert.doesNotMatch(html, /Keine neuen Projektmeldungen/);
-  a.state.projects[0].card_unread = false;
-  await a.ui.load(false);
-  html = a.ui.blockChanges();
-  assert.match(html, /Keine neuen Projektmeldungen/);
-  assert.doesNotMatch(html, /data-changes-read=/);
 });
 
 test('the idea collection and standalone task search stay reachable without registered projects', async () => {
@@ -203,17 +252,15 @@ test('Projects still provide assigned and completed task history after the last 
   assert.doesNotMatch(html, /vWatch konnte seine Daten nicht laden/);
 });
 
-test('opened attention, digest, history and fact disclosures survive rendering and state refreshes', async () => {
+test('opened attention, history and fact disclosures survive rendering and state refreshes', async () => {
   const a = await app(undefined, expose);
   a.state.tasks = [task(5, 'review')];
   a.state.projects[0].card.recent_changes = [{ date: a.state.today, title: 'Detailed change', detail: 'Keeps its disclosure' }];
-  a.state.changes = { has_baseline: true, token: 'fold-state', entries: [{ project: 'sample', kind: 'new', title: 'A useful change' }] };
   await a.ui.load(false);
   const recent = `recent:sample:${a.state.today}:Detailed change:Keeps its disclosure`;
-  for (const id of ['attention:5', 'digest:sample', 'history', 'facts', recent]) fold(a, id, true);
+  for (const id of ['attention:5', 'history', 'facts', recent]) fold(a, id, true);
   a.ui.render();
   assert.match(a.node('#view').innerHTML, /data-fold="attention:5" open/);
-  assert.match(a.node('#view').innerHTML, /data-fold="digest:sample" open/);
   a.state.prefs.style = 'board';
   await a.ui.load(false);
   assert.match(a.node('#view').innerHTML, /data-fold="history" open/);
@@ -225,7 +272,6 @@ test('opened attention, digest, history and fact disclosures survive rendering a
   a.state.prefs.style = 'handover';
   await a.ui.load(false);
   assert.match(a.node('#view').innerHTML, /data-fold="attention:5" open/);
-  assert.match(a.node('#view').innerHTML, /data-fold="digest:sample" open/);
 });
 
 test('the footer offers only collapsed sections in the current area without rewriting legacy preferences', async () => {
@@ -240,9 +286,7 @@ test('the footer offers only collapsed sections in the current area without rewr
   a.state.prefs.style = 'handover';
   await a.ui.load(false);
   html = a.node('#foot').innerHTML;
-  assert.match(html, /data-mod-toggle="focus"/);
-  assert.match(html, /data-mod-toggle="changes"/);
-  assert.doesNotMatch(html, /data-mod-toggle="(?:pulse|kpis|cards|projects)"/);
+  assert.doesNotMatch(html, /data-mod-toggle=/);
   assert.deepEqual(a.state.prefs.hidden_modules, legacy);
   assert.equal(a.calls.filter(c => c.command === 'set_pref').length, 0);
 });

@@ -1,21 +1,26 @@
 mod common;
 
 use chrono::Duration;
-use common::{card_with, demo_repo, service};
+use common::{card_with, demo_repo, service, Clock};
 use serde_json::{json, Value};
 
 fn changes(svc: &vwatch::VWatch) -> Value {
     svc.state(false).unwrap()["changes"].clone()
 }
 
-fn acknowledge(svc: &vwatch::VWatch) {
-    let current = changes(svc);
-    svc.mark_changes_read(current["token"].as_str().unwrap())
-        .unwrap();
+/// The owner looks at the window, leaves and comes back later: what they saw is read.
+fn new_session(svc: &vwatch::VWatch, advance: impl Fn(Duration)) {
+    svc.state(true).unwrap();
+    advance(Duration::hours(2));
+    svc.state(true).unwrap();
+}
+
+fn later(clock: &Clock) -> impl Fn(Duration) + '_ {
+    move |by| clock.advance(by)
 }
 
 #[test]
-fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() {
+fn github_changes_drive_review_and_reading_without_local_git_changes() {
     use std::sync::{Arc, Mutex};
     let tmp = tempfile::tempdir().unwrap();
     let remote = Arc::new(Mutex::new(
@@ -30,6 +35,7 @@ fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() 
         .to_utc();
     let time = Arc::new(Mutex::new(now));
     let tick = time.clone();
+    let advance = |by: Duration| *time.lock().unwrap() += by;
     let svc = vwatch::VWatch::with_parts(
         store,
         Box::new(move || *tick.lock().unwrap()),
@@ -43,8 +49,7 @@ fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() 
     std::fs::create_dir(&repo).unwrap();
     svc.add_project(repo.to_str().unwrap(), None, None).unwrap();
     svc.put_card("demo", common::card(), false, false).unwrap();
-    acknowledge(&svc);
-    let viewed = changes(&svc);
+    new_session(&svc, advance);
     let mut item = json!({"number":12,"title":"Export broken","state":"open","url":"https://github.com/o/r/issues/12",
         "updated_at":"2026-09-30T08:01:00Z","is_bug":true});
     remote.lock().unwrap()["issues"]["items"] = json!([item]);
@@ -64,12 +69,6 @@ fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() 
             ["total_open"],
         1
     );
-    assert_eq!(
-        svc.mark_changes_read(viewed["token"].as_str().unwrap())
-            .unwrap_err()
-            .code,
-        "stale_changes"
-    );
     let state = svc.state(true).unwrap();
     assert_eq!(state["projects"][0]["github_unread"], true);
     assert_eq!(state["projects"][0]["card_unread"], false);
@@ -77,7 +76,7 @@ fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() 
         state["changes"]["entries"][0]["target"],
         json!({"section":"github","url":item["url"],"number":12,"kind":"issues"})
     );
-    acknowledge(&svc);
+    new_session(&svc, advance);
     svc.put_card("demo", common::card(), false, false).unwrap();
     assert!(svc.due(14, false).unwrap()["projects"]
         .as_array()
@@ -129,13 +128,13 @@ fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() 
         changes(&svc)["entries"][0]["title_prefix"],
         "GitHub item closed"
     );
-    acknowledge(&svc);
+    new_session(&svc, advance);
     let stable = changes(&svc);
     svc.refresh_facts(None, true).unwrap();
     assert_eq!(
         changes(&svc),
         stable,
-        "Retrieval metadata never changes the read token"
+        "Retrieval metadata never creates news"
     );
     // A comment on a previously closed issue is an update, not another closure.
     item["comments"] = json!(1);
@@ -146,7 +145,7 @@ fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() 
         "GitHub item updated"
     );
     assert_eq!(changes(&svc)["entries"][0]["kind"], "new");
-    acknowledge(&svc);
+    new_session(&svc, advance);
     svc.put_card("demo", common::card(), false, false).unwrap();
     // A new observed item in a capped list still needs review and remains unread.
     item["number"] = json!(13);
@@ -173,7 +172,7 @@ fn github_changes_drive_review_and_explicit_reading_without_local_git_changes() 
         svc.due(14, false).unwrap()["projects"][0]["reason"],
         "github_changed"
     );
-    acknowledge(&svc);
+    new_session(&svc, advance);
     svc.put_card("demo", common::card(), false, false).unwrap();
     svc.refresh_facts(None, true).unwrap();
     assert_eq!(changes(&svc)["total"], 0);
@@ -194,7 +193,7 @@ fn titles(digest: &Value, kind: &str) -> Vec<String> {
 }
 
 #[test]
-fn meaningful_changes_persist_until_the_viewed_snapshot_is_acknowledged() {
+fn changes_since_the_previous_session_stay_new_until_the_next_session() {
     let tmp = tempfile::tempdir().unwrap();
     let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
@@ -217,10 +216,9 @@ fn meaningful_changes_persist_until_the_viewed_snapshot_is_acknowledged() {
     assert_eq!(svc.state(true).unwrap()["changes"]["total"], 0);
     assert_eq!(
         changes(&svc)["has_baseline"],
-        false,
-        "Even the first visit is not a read acknowledgement"
+        true,
+        "The first visit starts from what it showed"
     );
-    acknowledge(&svc);
     let before = changes(&svc)["since"].clone();
 
     clock.advance(Duration::hours(2));
@@ -233,7 +231,7 @@ fn meaningful_changes_persist_until_the_viewed_snapshot_is_acknowledged() {
     let digest = svc.state(true).unwrap()["changes"].clone();
     assert_eq!(
         digest["since"], before,
-        "Opening the window again does not acknowledge unread work"
+        "A new session reads from the previous session's last view"
     );
     assert_eq!(digest["total"], 3);
     let targets: Vec<Value> = digest["entries"]
@@ -255,7 +253,9 @@ fn meaningful_changes_persist_until_the_viewed_snapshot_is_acknowledged() {
     assert_eq!(changes(&svc)["entries"], digest["entries"]);
 
     drop(svc);
-    let (svc, _) = service(tmp.path());
+    // The restarted service gets a fresh clock; bring it to the time the first one reached.
+    let (svc, clock) = service(tmp.path());
+    clock.advance(Duration::hours(2));
     assert_eq!(
         changes(&svc)["entries"],
         digest["entries"],
@@ -268,27 +268,18 @@ fn meaningful_changes_persist_until_the_viewed_snapshot_is_acknowledged() {
         false,
     )
     .unwrap();
-    let error = svc
-        .mark_changes_read(digest["token"].as_str().unwrap())
-        .unwrap_err();
-    assert_eq!(error.code, "stale_changes");
+    let current = svc.state(true).unwrap()["changes"].clone();
     assert_eq!(
-        changes(&svc)["total"],
-        4,
-        "A stale acknowledgement loses no changes"
+        current["total"], 4,
+        "Another visit in the same session keeps the session's news"
     );
-    let current = changes(&svc);
     assert!(current["entries"]
         .as_array()
         .unwrap()
         .iter()
         .any(|e| e["target"] == json!({"section":"decision","title":"Suche bleibt lokal."})));
-    assert_eq!(
-        svc.mark_changes_read(current["token"].as_str().unwrap())
-            .unwrap()["changes"]["total"],
-        0
-    );
-    assert_eq!(changes(&svc)["total"], 0);
+    clock.advance(Duration::hours(2));
+    assert_eq!(svc.state(true).unwrap()["changes"]["total"], 0);
 
     // Stable content does not become unread when ids, incidental age or spacing change.
     svc.put_card("demo", json!({
@@ -301,7 +292,7 @@ fn meaningful_changes_persist_until_the_viewed_snapshot_is_acknowledged() {
 #[test]
 fn an_owner_reply_is_only_incorporated_after_a_subsequent_card_consumes_it() {
     let tmp = tempfile::tempdir().unwrap();
-    let (svc, _) = service(tmp.path());
+    let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
     svc.put_card(
@@ -317,7 +308,7 @@ fn an_owner_reply_is_only_incorporated_after_a_subsequent_card_consumes_it() {
         .as_str()
         .unwrap()
         .to_owned();
-    acknowledge(&svc);
+    new_session(&svc, later(&clock));
     svc.set_feedback(&id, Some("answered"), Some("Blau"))
         .unwrap();
     assert_eq!(
@@ -325,9 +316,7 @@ fn an_owner_reply_is_only_incorporated_after_a_subsequent_card_consumes_it() {
         1
     );
     assert!(titles(&changes(&svc), "decision_applied").is_empty());
-    let after_answer = changes(&svc);
-    svc.mark_changes_read(after_answer["token"].as_str().unwrap())
-        .unwrap();
+    new_session(&svc, later(&clock));
     svc.put_card("demo", json!({"waiting_on_you": []}), true, false)
         .unwrap();
     assert_eq!(
@@ -345,8 +334,7 @@ fn an_owner_reply_is_only_incorporated_after_a_subsequent_card_consumes_it() {
         json!({"section":"question","id":id})
     );
     assert!(!applied.to_string().contains("implementiert"));
-    svc.mark_changes_read(applied["token"].as_str().unwrap())
-        .unwrap();
+    new_session(&svc, later(&clock));
     svc.put_card(
         "demo",
         json!({"headline": "Alles weiterhin ruhig"}),
@@ -373,9 +361,9 @@ fn an_owner_reply_is_only_incorporated_after_a_subsequent_card_consumes_it() {
 }
 
 #[test]
-fn measured_fact_changes_stay_in_project_facts_without_invalidating_the_digest() {
+fn measured_fact_changes_stay_in_project_facts_outside_the_digest() {
     let tmp = tempfile::tempdir().unwrap();
-    let (svc, _) = service(tmp.path());
+    let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
     let base = json!({
@@ -386,7 +374,7 @@ fn measured_fact_changes_stay_in_project_facts_without_invalidating_the_digest()
     svc.store()
         .save_facts("demo", "2026-09-30T08:00:00Z", "base", &base)
         .unwrap();
-    acknowledge(&svc);
+    new_session(&svc, later(&clock));
     svc.put_card(
         "demo",
         card_with(json!({"open_ends": [{"title": "Export verschluckt Zeilen"}]})),
@@ -446,11 +434,11 @@ fn measured_fact_changes_stay_in_project_facts_without_invalidating_the_digest()
         viewed,
         "Acknowledging a warning does not affect the digest"
     );
+    new_session(&svc, later(&clock));
     assert_eq!(
-        svc.mark_changes_read(viewed["token"].as_str().unwrap())
-            .unwrap()["changes"]["total"],
+        changes(&svc)["total"],
         0,
-        "Facts refreshed after reading must not prevent acknowledging the viewed changes"
+        "Facts refreshed after the last view do not keep viewed changes new"
     );
 
     svc.put_card(
@@ -471,7 +459,7 @@ fn measured_fact_changes_stay_in_project_facts_without_invalidating_the_digest()
 #[test]
 fn legacy_fact_snapshots_keep_the_read_baseline_and_only_compare_card_changes() {
     let tmp = tempfile::tempdir().unwrap();
-    let (svc, _) = service(tmp.path());
+    let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
     svc.put_card(
@@ -481,7 +469,7 @@ fn legacy_fact_snapshots_keep_the_read_baseline_and_only_compare_card_changes() 
         false,
     )
     .unwrap();
-    acknowledge(&svc);
+    new_session(&svc, later(&clock));
     let mut legacy = svc.store().pref("changes_read").unwrap().unwrap();
     legacy["at"] = json!("2026-09-29T08:00:00Z");
     legacy["snapshot"]["projects"][0]["facts"] = json!({
@@ -506,8 +494,8 @@ fn legacy_fact_snapshots_keep_the_read_baseline_and_only_compare_card_changes() 
     assert_eq!(titles(&digest, "new"), vec!["New: Suche ergänzt"]);
     assert!(titles(&digest, "resolved").is_empty());
     assert_eq!(svc.store().pref("changes_read").unwrap().unwrap(), legacy);
-    svc.mark_changes_read(digest["token"].as_str().unwrap())
-        .unwrap();
+    clock.advance(Duration::hours(2));
+    svc.state(true).unwrap();
     assert_eq!(changes(&svc)["total"], 0);
     assert!(
         svc.store().pref("changes_read").unwrap().unwrap()["snapshot"]["projects"][0]
@@ -517,40 +505,7 @@ fn legacy_fact_snapshots_keep_the_read_baseline_and_only_compare_card_changes() 
 }
 
 #[test]
-fn concurrent_writes_cannot_be_silently_included_in_read_acknowledgement() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (owner, _) = service(tmp.path());
-    owner
-        .add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
-        .unwrap();
-    acknowledge(&owner);
-    let viewed = changes(&owner);
-    let (agent, _) = service(tmp.path());
-    agent
-        .put_card(
-            "demo",
-            card_with(json!({
-                "open_ends": [{"title": "Concurrent new work"}],
-            })),
-            false,
-            false,
-        )
-        .unwrap();
-    assert_eq!(
-        owner
-            .mark_changes_read(viewed["token"].as_str().unwrap())
-            .unwrap_err()
-            .code,
-        "stale_changes"
-    );
-    assert_eq!(
-        titles(&changes(&owner), "new"),
-        vec!["New open end: Concurrent new work"]
-    );
-}
-
-#[test]
-fn report_and_event_markers_share_the_explicit_read_snapshot() {
+fn report_and_event_markers_share_the_session_baseline() {
     let tmp = tempfile::tempdir().unwrap();
     let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
@@ -571,9 +526,7 @@ fn report_and_event_markers_share_the_explicit_read_snapshot() {
     assert!(unvisited["projects"][0]["card_unread"].is_null());
     assert!(unvisited["projects"][0]["unread_recent_changes"].is_null());
     svc.state(true).unwrap();
-    assert!(svc.store().pref("changes_read").unwrap().is_none());
-    acknowledge(&svc);
-    let baseline = svc.store().pref("changes_read").unwrap();
+    let baseline = svc.store().pref("changes_read").unwrap().unwrap();
     assert_eq!(
         svc.state(false).unwrap()["projects"][0]["card_unread"],
         false
@@ -586,9 +539,11 @@ fn report_and_event_markers_share_the_explicit_read_snapshot() {
         svc.state(true).unwrap()["projects"][0]["card_unread"],
         false
     );
-    assert_eq!(svc.store().pref("changes_read").unwrap(), baseline);
+    assert_eq!(
+        svc.store().pref("changes_read").unwrap().unwrap()["snapshot"],
+        baseline["snapshot"]
+    );
 
-    let shown = changes(&svc);
     svc.put_card(
         "demo",
         json!({"headline": "Die Suche ist jetzt nutzbar"}),
@@ -603,12 +558,6 @@ fn report_and_event_markers_share_the_explicit_read_snapshot() {
         state["changes"]["total"], 0,
         "Other report changes do not fill the curated digest"
     );
-    assert_eq!(
-        svc.mark_changes_read(shown["token"].as_str().unwrap())
-            .unwrap_err()
-            .code,
-        "stale_changes"
-    );
 
     svc.put_card("demo", json!({"recent_changes": [original, {
         "date": "2026-09-29", "title": "Nachgetragener älterer Befund", "detail": "War vorher nicht im Bericht."
@@ -620,7 +569,7 @@ fn report_and_event_markers_share_the_explicit_read_snapshot() {
         json!([1]),
         "Unread follows content, not the visit or event date"
     );
-    acknowledge(&svc);
+    new_session(&svc, later(&clock));
     assert_eq!(
         svc.state(false).unwrap()["projects"][0]["card_unread"],
         false

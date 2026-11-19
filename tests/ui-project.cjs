@@ -227,7 +227,7 @@ test('rating notes are searchable across current and retained proposals and open
   }
   assert.equal(a.state.feedback.s1.value, 'later');
   assert.equal(a.state.feedback.old.value, 'down');
-  assert.equal(a.calls.filter(c => ['set_feedback', 'set_task_status', 'mark_changes_read'].includes(c.command)).length, 0);
+  assert.equal(a.calls.filter(c => ['set_feedback', 'set_task_status'].includes(c.command)).length, 0);
 });
 
 test('digest links resolve current items and keep their identity through reordering with safe section fallbacks', async () => {
@@ -268,7 +268,7 @@ test('digest links resolve current items and keep their identity through reorder
   await a.ui.load(false);
   a.ui.openDigestTarget('sample', destination);
   assert.equal(a.document.activeElement, fallback);
-  assert.equal(a.calls.filter(c => ['set_feedback', 'set_task_status', 'mark_changes_read'].includes(c.command)).length, 0);
+  assert.equal(a.calls.filter(c => ['set_feedback', 'set_task_status'].includes(c.command)).length, 0);
 });
 
 test('projects without reports still expose an editable owner intent, folder and measured facts', async () => {

@@ -2,7 +2,7 @@
 
 `src/service/statistics.rs` owns statistics and document comparison semantics. Repository scanning and reconstruction inputs belong to `repository-facts.md`; stored observations, retention and query mechanics belong to `persistence/transactions-and-history.md`.
 
-`statistics` reads saved observations only. It neither refreshes repositories nor acknowledges unread reports. A selected removed project remains available historically through `historical_project`; an ordinary unscoped query uses current project registrations.
+`statistics` reads saved observations only. It neither refreshes repositories nor moves the read baseline. A selected removed project remains available historically through `historical_project`; an ordinary unscoped query uses current project registrations.
 
 Working-tree size comparison needs two complete measurements. From its chosen baseline through the current sample, measurements must remain valid and keep the same folder, branch and counting method. A gap or incompatible observation makes the delta unknown; do not subtract numbers merely because both endpoints contain values. Summary totals count only known measurements and expose their coverage.
 

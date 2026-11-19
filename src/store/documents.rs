@@ -13,7 +13,7 @@ impl Store {
 
     pub fn latest_card(&self, id: &str) -> Result<Option<StoredCard>> {
         self.with(|db| {
-            db.query_row("SELECT (SELECT COUNT(*) FROM cards WHERE project_id = ?1), created_at, fingerprint, head, ci, basis, data, owner_basis FROM cards WHERE project_id = ?1 ORDER BY id DESC LIMIT 1", [id], |r| {
+            db.query_row("SELECT (SELECT COUNT(*) FROM cards WHERE project_id = ?1), created_at, fingerprint, head, ci, basis, data, owner_basis, COALESCE(status_at, created_at) FROM cards WHERE project_id = ?1 ORDER BY id DESC LIMIT 1", [id], |r| {
                 Ok(StoredCard {
                     version: r.get(0)?,
                     created_at: r.get(1)?,
@@ -23,6 +23,7 @@ impl Store {
                     basis: r.get::<_, Option<String>>(5)?.map(json),
                     data: json(r.get(6)?),
                     owner_basis: r.get::<_, Option<String>>(7)?.map(json),
+                    status_at: r.get(8)?,
                 })
             })
             .optional()
@@ -168,22 +169,23 @@ impl Store {
             return Ok(None);
         }
         self.with(|db| db.query_row(
-            "SELECT created_at,fingerprint,head,ci,basis,data,owner_basis FROM cards WHERE project_id=?1 ORDER BY id LIMIT 1 OFFSET ?2",
+            "SELECT created_at,fingerprint,head,ci,basis,data,owner_basis,COALESCE(status_at,created_at) FROM cards WHERE project_id=?1 ORDER BY id LIMIT 1 OFFSET ?2",
             params![id,version-1], |r| Ok(StoredCard {
-                version,created_at:r.get(0)?,fingerprint:r.get(1)?,head:r.get(2)?,ci:r.get(3)?,
+                version,created_at:r.get(0)?,status_at:r.get(7)?,fingerprint:r.get(1)?,head:r.get(2)?,ci:r.get(3)?,
                 basis:r.get::<_,Option<String>>(4)?.map(json),data:json(r.get(5)?),owner_basis:r.get::<_,Option<String>>(6)?.map(json)
             })).optional())
     }
 
     pub fn portfolio_history(&self) -> Result<Vec<StoredPortfolio>> {
         self.with(|db| {
-            db.prepare("SELECT id,created_at,data,basis FROM portfolio ORDER BY id")?
+            db.prepare("SELECT id,created_at,data,basis,COALESCE(status_at,created_at) FROM portfolio ORDER BY id")?
                 .query_map([], |r| {
                     Ok(StoredPortfolio {
                         version: r.get(0)?,
                         created_at: r.get(1)?,
                         data: json(r.get(2)?),
                         basis: r.get::<_, Option<String>>(3)?.map(json),
+                        status_at: r.get(4)?,
                     })
                 })?
                 .collect()
@@ -195,7 +197,7 @@ impl Store {
     pub fn portfolio_version(&self, version: i64) -> Result<Option<StoredPortfolio>> {
         self.with(|db| {
             db.query_row(
-                "SELECT id,created_at,data,basis FROM portfolio WHERE id=?1",
+                "SELECT id,created_at,data,basis,COALESCE(status_at,created_at) FROM portfolio WHERE id=?1",
                 [version],
                 |r| {
                     Ok(StoredPortfolio {
@@ -203,6 +205,7 @@ impl Store {
                         created_at: r.get(1)?,
                         data: json(r.get(2)?),
                         basis: r.get::<_, Option<String>>(3)?.map(json),
+                        status_at: r.get(4)?,
                     })
                 },
             )
@@ -308,7 +311,7 @@ impl Store {
         self.with(|db| {
             db.query_row(
                 &format!(
-                    "SELECT id, created_at, data, {basis} FROM portfolio ORDER BY id DESC LIMIT 1"
+                    "SELECT id, created_at, data, {basis}, COALESCE(status_at, created_at) FROM portfolio ORDER BY id DESC LIMIT 1"
                 ),
                 [],
                 |r| {
@@ -317,6 +320,7 @@ impl Store {
                         created_at: r.get(1)?,
                         data: json(r.get(2)?),
                         basis: r.get::<_, Option<String>>(3)?.map(json),
+                        status_at: r.get(4)?,
                     })
                 },
             )
@@ -572,8 +576,8 @@ impl Store {
             }
             let conflicts = item_conflicts(&tx, crate::cards::Kind::Card, Some(id), data)?;
             if !conflicts.is_empty() { return Ok(GuardedWrite::ItemConflict(conflicts)); }
-            tx.execute("INSERT INTO cards(project_id,created_at,fingerprint,head,ci,basis,data,owner_basis) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-                params![id,at,basis.fingerprint,basis.head,basis.ci,basis.parts.to_string(),data.to_string(),basis.owner.map(Value::to_string)])?;
+            tx.execute("INSERT INTO cards(project_id,created_at,fingerprint,head,ci,basis,data,owner_basis,status_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![id,at,basis.fingerprint,basis.head,basis.ci,basis.parts.to_string(),data.to_string(),basis.owner.map(Value::to_string),basis.status_at.unwrap_or(at)])?;
             let version = tx.query_row("SELECT COUNT(*) FROM cards WHERE project_id=?1", [id], |r| r.get(0))?;
             let after = record_document_request(&tx, Some(id), expected, request, version)?;
             tx.commit()?;
@@ -586,6 +590,7 @@ impl Store {
         at: &str,
         data: &Value,
         basis: &Value,
+        status_at: Option<&str>,
         expected: &str,
         request: &str,
     ) -> Result<GuardedWrite> {
@@ -603,8 +608,13 @@ impl Store {
                 return Ok(GuardedWrite::ItemConflict(conflicts));
             }
             tx.execute(
-                "INSERT INTO portfolio(created_at,data,basis) VALUES(?1,?2,?3)",
-                params![at, data.to_string(), basis.to_string()],
+                "INSERT INTO portfolio(created_at,data,basis,status_at) VALUES(?1,?2,?3,?4)",
+                params![
+                    at,
+                    data.to_string(),
+                    basis.to_string(),
+                    status_at.unwrap_or(at)
+                ],
             )?;
             let version = tx.last_insert_rowid();
             let after = record_document_request(&tx, None, expected, request, version)?;

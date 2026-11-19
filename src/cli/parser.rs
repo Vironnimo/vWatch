@@ -113,7 +113,7 @@ pub(super) enum Cmd {
         #[command(subcommand)]
         action: WarningsCmd,
     },
-    /// Read changes since the owner last marked the overview read
+    /// Read changes since the user's previous session in the window
     Changes {
         #[command(subcommand)]
         action: ChangesCmd,
@@ -278,16 +278,9 @@ pub(super) enum WarningsCmd {
 
 #[derive(Subcommand)]
 pub(super) enum ChangesCmd {
-    /// Changes and the token of the exact snapshot displayed
+    /// Changes since the user's previous session in the window
     #[command(aliases = ["list", "get", "view"])]
     Show,
-    /// Mark the displayed snapshot read on the owner's explicit request
-    #[command(alias = "acknowledge")]
-    Read {
-        /// Exact snapshot token from changes show or overview.
-        #[arg(long)]
-        token: String,
-    },
 }
 
 #[derive(Subcommand)]
@@ -298,11 +291,11 @@ pub(super) enum SettingsCmd {
     /// Set display preferences only when the owner asks; preserves omitted values
     #[command(alias = "set")]
     Update {
-        /// Initial view: handover (Today), board (Projects), ideas or statistics; handbook opens Projects. Omit to keep it.
+        /// Initial view: handover (Discover), board (Projects), ideas or statistics; handbook opens Projects. Omit to keep it.
         #[arg(long, value_parser = ["handover", "board", "ideas", "handbook", "statistics"], ignore_case = true)]
         style: Option<String>,
         /// Comma-separated section IDs to collapse; empty expands all. Omit to keep them.
-        /// IDs: focus, projects, waiting, safety, recent, across, ideas, pulse, kpis, cards, tasks, changes, night, space, parking, week.
+        /// IDs: projects, waiting, safety, recent, across, ideas, pulse, kpis, cards, tasks, changes, night, space, parking, week, github.
         #[arg(long)]
         hidden_modules: Option<String>,
         /// Window and new report language: en (English) or de (German). Omit to keep it; unset uses English. CLI output stays English.
@@ -313,6 +306,35 @@ pub(super) enum SettingsCmd {
 
 #[derive(Subcommand)]
 pub(super) enum IdeasCmd {
+    /// Context for finding ideas: each project's purpose, use and current suggestions, the brief's synergies and app ideas, the user's ratings and parked ideas, and a token per save target
+    Context,
+    /// Save proposals found by the idea pass; the card's or brief's status fields stay unchanged.
+    /// A supplied field replaces that whole list; omitted proposal fields stay as they are
+    #[command(aliases = ["set", "update-proposals"])]
+    Put {
+        /// Project ID whose suggestions to save. Omit with --portfolio.
+        #[arg(
+            long,
+            required_unless_present = "portfolio",
+            conflicts_with = "portfolio"
+        )]
+        project: Option<String>,
+        /// Save the brief's synergies, new_apps and idea_checks. Omit with --project.
+        #[arg(long)]
+        portfolio: bool,
+        /// JSON file; '-' reads stdin. Accepts UTF-8 or BOM-marked UTF-16. Omit only with --input-json.
+        #[arg(long, conflicts_with = "input_json")]
+        file: Option<String>,
+        /// Inline JSON. Omit when using --file, which preserves quotes and line breaks.
+        #[arg(long)]
+        input_json: Option<String>,
+        /// Validate and preview without saving. Omit to save.
+        #[arg(long)]
+        dry_run: bool,
+        /// context_token of the project, or portfolio_token for --portfolio, from ideas context. Omit only with --dry-run.
+        #[arg(long)]
+        context_token: Option<String>,
+    },
     /// Read an idea's status, or record the owner's implementation/archive decision; ratings stay unchanged
     Status {
         /// Item ID from proposals or item_id from ideas list.
@@ -725,6 +747,8 @@ impl Cmd {
                 Some(FeedbackCmd::Restore { .. }) => "feedback.restore",
             },
             Cmd::Ideas { action } => match action {
+                IdeasCmd::Context => "ideas.context",
+                IdeasCmd::Put { .. } => "ideas.put",
                 IdeasCmd::Status { .. } => "ideas.status",
                 IdeasCmd::Update { .. } => "ideas.update",
                 IdeasCmd::List => "ideas.list",
@@ -759,7 +783,6 @@ impl Cmd {
             },
             Cmd::Changes { action } => match action {
                 ChangesCmd::Show => "changes.show",
-                ChangesCmd::Read { .. } => "changes.read",
             },
             Cmd::Settings { action } => match action {
                 SettingsCmd::Show => "settings.show",

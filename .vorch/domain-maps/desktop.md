@@ -15,7 +15,7 @@ The page calls `window.__TAURI__.core.invoke` through `call` in `ui/app.js`. Com
 
 `state` returns the view with a `data_version`. The adapter combines SQLite's other-connection version with an own-write counter because SQLite alone does not notice writes on that same connection. `versioned_state` reads the counters before the state; `write` increments the counter even after failure so partial effects can be reloaded. Preserve that pairing when adding commands. The page compares versions and sequences state requests to prevent older results replacing newer accepted state.
 
-Visits, opening a project and explicit read acknowledgement have different meanings. Render service-provided unread markers; only the explicit read action sends the displayed snapshot token to `mark_changes_read`. Refreshing, reopening, reading history or showing a project must not acknowledge new report content. Semantic digest rules belong to `application.md`.
+Only a recorded visit (`state(visit=true)`) moves the read baseline, and only on the first visit of a new session; the window has no read action. Render service-provided unread markers and judge "new since your last visit" against `changes.since`. Refreshing, background reloads, reading history or showing a project must not record a visit. Semantic digest rules belong to `application.md`.
 
 Adding a document field requires its schema/default and guide in the owning domains plus a deliberate UI presentation here. Existing documents can lack new fields before the next agent run; render that state safely. Do not let UI fallbacks turn missing measurements into zero or a completed task.
 

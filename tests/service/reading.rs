@@ -125,7 +125,8 @@ fn owner_choices_show_up_in_the_window_state() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    let sid = svc.put_card("demo", card(), false, false).unwrap()["items"][0]["id"]
+    let sid = common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap()["items"]
+        [0]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -176,17 +177,17 @@ fn idea_recency_uses_first_saved_identity_across_edits_and_returns() {
     let new_suggestion = suggestion("sg-second", "Zweite Idee");
     let old_app = app("ap-first", "Erste App");
     let new_app = app("ap-second", "Zweite App");
-    svc.put_card(
+    common::save_card(
+        &svc,
         "demo",
         card_with(json!({"suggestions": [old_suggestion]})),
-        false,
         false,
     )
     .unwrap();
     clock.advance(Duration::minutes(5));
-    svc.put_portfolio(
+    common::save_brief(
+        &svc,
         json!({"greeting": "Moin", "new_apps": [old_app]}),
-        false,
         false,
     )
     .unwrap();
@@ -204,17 +205,17 @@ fn idea_recency_uses_first_saved_identity_across_edits_and_returns() {
     // Rewriting the title or authored order does not make the old idea newer.
     clock.advance(Duration::days(1));
     let second_at = "2026-10-01T08:05:00Z";
-    svc.put_card(
+    common::save_card(
+        &svc,
         "demo",
         json!({"suggestions": [new_suggestion, suggestion("sg-first", "Präzisierte erste Idee")]}),
         true,
-        false,
     )
     .unwrap();
-    svc.put_portfolio(
+    common::save_brief(
+        &svc,
         json!({"new_apps": [new_app, app("ap-first", "Präzisierte erste App")]}),
         true,
-        false,
     )
     .unwrap();
     let state = svc.state(false).unwrap();
@@ -228,10 +229,8 @@ fn idea_recency_uses_first_saved_identity_across_edits_and_returns() {
     // Only current items are sent to the window. Historical occurrences survive
     // disappearance and even a rename or removal of the watched project.
     clock.advance(Duration::days(1));
-    svc.put_card("demo", json!({"suggestions": []}), true, false)
-        .unwrap();
-    svc.put_portfolio(json!({"new_apps": []}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions": []}), true).unwrap();
+    common::save_brief(&svc, json!({"new_apps": []}), true).unwrap();
     let state = svc.state(false).unwrap();
     assert_eq!(state["projects"][0]["suggestion_first_seen"], json!({}));
     assert_eq!(state["new_app_first_seen"], json!({}));
@@ -239,15 +238,14 @@ fn idea_recency_uses_first_saved_identity_across_edits_and_returns() {
     svc.remove_project("demo").unwrap();
     svc.restore_project("demo").unwrap();
     clock.advance(Duration::days(1));
-    svc.put_card(
+    common::save_card(
+        &svc,
         "demo",
         json!({"suggestions": [old_suggestion, new_suggestion]}),
         true,
-        false,
     )
     .unwrap();
-    svc.put_portfolio(json!({"new_apps": [old_app, new_app]}), true, false)
-        .unwrap();
+    common::save_brief(&svc, json!({"new_apps": [old_app, new_app]}), true).unwrap();
     let card_history = svc.store().card_history("demo").unwrap();
     let portfolio_version = svc.store().latest_portfolio().unwrap().unwrap();
     drop(svc);
@@ -460,15 +458,15 @@ fn state_dates_and_task_sources_match_a_walk_over_every_saved_version() {
     let app = |id: &str| json!({"id": id, "title": format!("App {id}"), "pitch": "Offene Fragen sammeln.", "because": "Mehrere Projekte brauchen das."});
     let synergy = |id: &str| json!({"id": id, "title": format!("Synergie {id}"), "why": "Beide brauchen es.", "projects": ["demo", "other"]});
     let tick = || clock.advance(Duration::hours(1));
-    svc.put_card("demo", card_with(json!({"headline": "Erster Stand", "suggestions": [suggestion("sg-a", "Idee A")], "waiting_on_you": [question("q-1")]})), false, false)
+    common::save_card(&svc, "demo", card_with(json!({"headline": "Erster Stand", "suggestions": [suggestion("sg-a", "Idee A")], "waiting_on_you": [question("q-1")]})), false)
         .unwrap();
     tick();
-    svc.put_card("other", card_with(json!({"suggestions": [suggestion("sg-x", "Idee X")], "waiting_on_you": [question("q-x")]})), false, false)
+    common::save_card(&svc, "other", card_with(json!({"suggestions": [suggestion("sg-x", "Idee X")], "waiting_on_you": [question("q-x")]})), false)
         .unwrap();
     tick();
-    svc.put_portfolio(
+    common::save_brief(
+        &svc,
         json!({"greeting": "Moin", "new_apps": [app("ap-1")], "synergies": [synergy("sy-1")]}),
-        false,
         false,
     )
     .unwrap();
@@ -481,13 +479,13 @@ fn state_dates_and_task_sources_match_a_walk_over_every_saved_version() {
     let idea = format!("idea:{}", idea["id"]);
     svc.set_feedback(&idea, Some("up"), None).unwrap();
     tick();
-    svc.put_card("demo", json!({"headline": "Zweiter Stand", "suggestions": [suggestion("sg-b", "Idee B"), suggestion("sg-a", "Präzisierte Idee A")], "waiting_on_you": []}), true, false)
+    common::save_card(&svc, "demo", json!({"headline": "Zweiter Stand", "suggestions": [suggestion("sg-b", "Idee B"), suggestion("sg-a", "Präzisierte Idee A")], "waiting_on_you": []}), true)
         .unwrap();
-    svc.put_card(
+    common::save_card(
+        &svc,
         "other",
         json!({"suggestions": [], "waiting_on_you": []}),
         true,
-        false,
     )
     .unwrap();
     for (project, source) in [
@@ -528,20 +526,19 @@ fn state_dates_and_task_sources_match_a_walk_over_every_saved_version() {
     );
     // A returning idea keeps its first date; a removed project's history still counts.
     tick();
-    svc.put_card("demo", json!({"suggestions": []}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions": []}), true).unwrap();
     tick();
-    svc.put_card(
+    common::save_card(
+        &svc,
         "demo",
         json!({"suggestions": [suggestion("sg-a", "Idee A ist zurück")]}),
         true,
-        false,
     )
     .unwrap();
-    svc.put_portfolio(
+    common::save_brief(
+        &svc,
         json!({"new_apps": [app("ap-2"), app("ap-1")], "synergies": []}),
         true,
-        false,
     )
     .unwrap();
     svc.remove_project("other").unwrap();
@@ -550,7 +547,7 @@ fn state_dates_and_task_sources_match_a_walk_over_every_saved_version() {
         warm["projects"][0]["suggestion_first_seen"],
         json!({"sg-a": "2026-09-30T08:00:00Z"})
     );
-    assert_eq!(warm["projects"][0]["history"][0]["version"], 4);
+    assert_eq!(warm["projects"][0]["history"][0]["version"], 6);
     assert_eq!(
         warm["projects"][0]["history"][2]["headline"],
         "Umgeschrieben"

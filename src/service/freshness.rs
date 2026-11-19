@@ -1,13 +1,8 @@
 //! Interpretation freshness and portfolio evidence bases.
 use super::*;
 
-/// A quiet active project's ideas are reviewed when its card is at least this old.
-const IDEA_REVIEW_DAYS: i64 = 7;
-
-/// Active projects whose ideas come up for review each day, in rotation.
-const IDEA_REVIEWS_PER_DAY: usize = 2;
-
-/// The card fields the portfolio brief builds on; changes elsewhere (the handbook, features) leave it current.
+/// The card fields the brief's status part builds on; changes elsewhere (the handbook,
+/// features, proposals) leave it current.
 const BRIEF_FIELDS: &[&str] = &[
     "one_liner",
     "phase",
@@ -17,25 +12,19 @@ const BRIEF_FIELDS: &[&str] = &[
     "open_ends",
     "health_notes",
     "decisions",
-    "suggestions",
-    "cross_project_hints",
     "usage",
 ];
 
 pub const DEFAULT_MAX_AGE_DAYS: i64 = 14;
 
-/// The active projects whose ideas are reviewed today: a daily rotation over
-/// registration order, stable within the day so saving one card never makes another due.
-fn idea_review_rotation(projects: &[crate::store::Project], today: NaiveDate) -> Vec<String> {
-    let active: Vec<&str> = projects
-        .iter()
-        .filter(|p| p.status == "active")
-        .map(|p| p.id.as_str())
-        .collect();
-    let start = today.num_days_from_ce().unsigned_abs() as usize * IDEA_REVIEWS_PER_DAY;
-    (0..IDEA_REVIEWS_PER_DAY.min(active.len()))
-        .map(|i| active[(start + i) % active.len()].to_owned())
-        .collect()
+/// The part of a brief basis its status review answers to. Owner ideas belong to the idea pass.
+fn status_basis(basis: &Value) -> Value {
+    let mut basis = basis.clone();
+    if let Some(fields) = basis.as_object_mut() {
+        fields.remove("@ideas");
+        fields.remove("@idea_archives");
+    }
+    basis
 }
 
 /// The state of the project's assigned tasks that its card answers to.
@@ -191,13 +180,12 @@ impl VWatch {
         let (mut projects, mut problems, mut up_to_date) = (Vec::new(), Vec::new(), Vec::new());
         let brief = self.store.latest_portfolio()?;
         let mut cards_changed = match brief.as_ref().and_then(|p| p.basis.as_ref()) {
-            Some(basis) => *basis != self.portfolio_basis()?,
+            Some(basis) => status_basis(basis) != status_basis(&self.portfolio_basis()?),
             None => false,
         };
         let reactions = self.store.feedback()?;
         let registered = self.store.projects()?;
         let tasks = self.store.tasks()?;
-        let reviewed_today = idea_review_rotation(&registered, self.today());
         for p in registered {
             if p.status == "archived" {
                 continue;
@@ -246,19 +234,13 @@ impl VWatch {
                 }
                 Some(_) if answered => Some("answered"),
                 Some(_) if status_changed => Some("status_changed"),
-                Some(c) if (now - parse(&c.created_at)).num_days() >= max_age_days => Some("stale"),
-                Some(c)
-                    if reviewed_today.contains(&p.id)
-                        && (now - parse(&c.created_at)).num_days() >= IDEA_REVIEW_DAYS =>
-                {
-                    Some("idea_review")
-                }
+                Some(c) if (now - parse(&c.status_at)).num_days() >= max_age_days => Some("stale"),
                 Some(_) => None,
             };
             // cards written before vWatch added a field lack it; the next card fills it
             let new_fields = card
                 .as_ref()
-                .map(|c| Kind::Card.missing_fields(&c.data))
+                .map(|c| Kind::Card.missing_fields_of(&c.data, false))
                 .unwrap_or_default();
             let reason = reason.or((!new_fields.is_empty()).then_some("new_fields"));
             let mut entry = match reason {
@@ -284,13 +266,16 @@ impl VWatch {
         }
         let portfolio_reason = match brief {
             None => Some("missing"),
-            Some(pf)
-                if parse(&pf.created_at).with_timezone(&Local).date_naive() != self.today() =>
-            {
+            Some(pf) if parse(&pf.status_at).with_timezone(&Local).date_naive() != self.today() => {
                 Some("new_day")
             }
-            Some(pf) if !self.unchecked_ideas(Some(&pf.data))?.is_empty() => Some("owner_idea"),
-            Some(pf) if !Kind::Portfolio.missing_fields(&pf.data).is_empty() => Some("new_fields"),
+            Some(pf)
+                if !Kind::Portfolio
+                    .missing_fields_of(&pf.data, false)
+                    .is_empty() =>
+            {
+                Some("new_fields")
+            }
             Some(_) if cards_changed => Some("cards_changed"),
             Some(_) => None,
         };

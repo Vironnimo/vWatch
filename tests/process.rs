@@ -406,7 +406,6 @@ fn owner_and_recovery_commands_return_with_closed_stdin() {
         ],
         vec!["warnings", "clear", "missing", "--key", "no_remote"],
         vec!["changes", "show"],
-        vec!["changes", "read", "--token", "missing"],
         vec!["settings", "show"],
         vec!["settings", "update"],
         vec!["ideas", "trash"],

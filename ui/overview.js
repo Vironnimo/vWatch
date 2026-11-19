@@ -1,11 +1,11 @@
 import { tr, locale } from './i18n.js';
 import { githubOverview, githubSummary } from './github.js';
 import { S, call, errText, load, render, setPref, toast } from './app.js';
-import { fbButtons, hiddenByRating, myNote, noteFor, noteForm, openQs, question, questionAge, reply } from './feedback.js';
-import { taskBtn, trackedTask } from './handoff.js';
-import { ideaCard } from './ideas.js';
-import { $, CI, STATUS, VERDICT, VERDICT_STATUS, ago, byId, byLastWork, bytes, collapsedMods, days, daysSince, dmod, dot, esc, fmtDate, fmtShort, foldAttrs, lastWork, mod, num, openSince, plink, shownRow, streak, streakText, visible } from './presentation.js';
-import { cardFreshness, goalLine, openDigestTarget, openProjectTarget, phasePill, projectUnread } from './projects.js';
+import { addDays, fbButtons, hiddenByRating, myNote, noteFor, noteForm, openQs, question, rated, react } from './feedback.js';
+import { trackedTask } from './handoff.js';
+import { ideaCard, newSinceVisit, newestIdeas, proposalCategory } from './ideas.js';
+import { $, CI, STATUS, VERDICT, VERDICT_STATUS, ago, byId, byLastWork, bytes, days, daysSince, dmod, dot, esc, fmtDate, fmtShort, foldAttrs, lastWork, mod, num, plink, streak, streakText, visible } from './presentation.js';
+import { cardFreshness, goalLine, openDigestTarget, phasePill, projectUnread } from './projects.js';
 
 let showAllRecent = false;
 
@@ -111,35 +111,6 @@ function renderRunStatus() {
   $('#report-status-body').innerHTML = `<p class="faint">${esc(timing)}</p>${r.state !== 'complete' && started ? `<p>${tr("Current review started: {0}.", esc(started))}</p>` : ''}${outcomes}${portfolioText ? `<p>${esc(portfolioText)}</p>` : ''}${lines ? `<ul class="report-status-problems">${lines}</ul>` : ''}${pending ? `<p>${tr("{0} {1} to be incorporated into the Project reports.", pending, pending === 1 ? tr("answer is waiting") : tr("answers are waiting"))}</p>` : ''}${r.state === 'unknown' ? `<p>${tr("An Agent reviews Projects and writes reports as needed. “Measure Git facts” does not update Agent reports.")}</p>` : ''}${repair ? `<button class="btn" type="button" data-copy="${esc(repair)}">${tr("Copy Task to resume")}</button>` : ''}`;
 }
 
-const digestTitle = e => e.title_prefix ? `${tr(e.title_prefix)}: ${e.source_title}` : e.title;
-function blockChanges() {
-  const c = S.changes;
-  if (!c) return '';
-  const entries = c.entries || [];
-  const unread = visible().filter(projectUnread);
-  if (c.has_baseline && !entries.length && !unread.length && !collapsedMods().has('changes')) return `<p class="digest-empty faint">${tr("No new Project updates since your reading baseline{0}.", c.since ? ` ${tr("from {0}", fmtDate(c.since))}` : '')}</p>`;
-  const row = e => `<div class="change-item"><div class="h"><span class="change-kind">${esc(({ new: tr("New"), resolved: tr("No longer open"), decision_applied: tr("Answer incorporated") })[e.kind] || e.kind)}</span>${e.project ? plink(e.project) : ''}</div><div class="t">${e.project && e.target ? `<button type="button" class="linkish" data-digest-project="${esc(e.project)}" data-digest-target="${esc(JSON.stringify(e.target))}" title="${tr("Open in Project")}">${esc(digestTitle(e))}</button>` : esc(digestTitle(e))}</div>${e.detail ? `<div class="why">${esc(e.generated_detail ? tr(e.detail) : e.detail)}</div>` : ''}${e.next_step ? `<div class="why"><b>${tr("Next step:")}</b> ${esc(tr(e.next_step))}</div>` : ''}</div>`;
-  const groups = new Map();
-  for (const e of entries) { const key = e.project || ''; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(e); }
-  const body = entries.length ? `<div class="digest-groups">${[...groups].map(([id, items]) => `<details class="digest-project" ${foldAttrs(`digest:${id}`)}><summary><b>${esc((byId(id) || {}).name || tr("Portfolio brief"))}</b><span class="count">${items.length}</span><span class="digest-preview">${esc(digestTitle(items[0]))}</span></summary><div class="digest-items">${items.map(row).join('')}</div></details>`).join('')}</div>` : `<p class="faint">${c.has_baseline ? tr("Project reports contain unread changes, for example in the handbook or Project voice.") : tr("Explicitly mark the current state as read. Opening the app alone does not set your reading baseline.")}</p>`;
-  const also = unread.filter(p => !groups.has(p.id));
-  const other = also.length ? `<p class="digest-other">${tr("More unread reports: {0}", also.map(p => plink(p.id)).join(' · '))}</p>` : '';
-  const action = c.token && (entries.length || unread.length || !c.has_baseline) ? `<div class="actions"><button class="btn" type="button" data-changes-read="${esc(c.token)}">${c.has_baseline ? tr("Mark these changes as read") : tr("Mark current state as read")}</button></div>` : '';
-  return mod('changes', tr("Since your last read"), tr("Project updates{0}", c.since ? ` ${tr("· reading baseline from {0}", fmtDate(c.since))}` : ''), `<div class="digest-summary">${body}${other}${action}</div>`);
-}
-
-
-function blockFocus() {
-  const t = (S.portfolio && S.portfolio.focus) || [];
-  if (!t.length) return '';
-  const date = S.portfolio_updated_at ? ` ${tr("· assessment from {0}", fmtDate(S.portfolio_updated_at))}` : '';
-  const carried = it => { const row = shownRow((S.brief_persistence || {}).items, r => r.id === it.id && r.kind === 'focus'); return row && row.versions >= 3 && row.days >= 3 ? `<span class="faint q-age">${tr("in focus for {0}", days(row.days))}</span>` : ''; };
-  return mod('focus', tr("Up next"), tr("Selected by the Agent across all Projects{0}", date), `<div class="focus">${t.slice(0, 3).map((it, i) => `
-    <div class="item${reply(it.id) ? ' done' : ''}"><div class="n">${i + 1}</div><div><div class="t">${esc(it.title)} ${carried(it)}</div>
-    <div class="meta">${plink(it.project)}${taskBtn(it.id || `focus-${i}`, { projects: [it.project], title: it.title, why: it.why, done_when: it.done_when })}${it.id ? `<button type="button" class="check" data-focus-done="${esc(it.id)}" aria-pressed="${!!reply(it.id)}">${reply(it.id) ? tr("✓ done") : tr("done?")}</button>` : ''}</div>
-    <div class="why">${esc(it.why)}</div>${byId(it.project) && byId(it.project).card_outdated ? `<p class="report-freshness">${tr("Project changed since assessment · check before assigning")}</p>` : ''}</div></div>`).join('')}</div>`);
-}
-
 // what the facts say about a project, as a few short badges
 
 const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
@@ -160,7 +131,6 @@ function releaseText(p) {
   const inst = installed && installed.version && bareVersion(installed.version) !== bareVersion(r.tag) ? ` ${tr("· installed: {0}", installed.version)}` : '';
   return `${r.tag}${r.date ? ` ${tr("from {0}", fmtDate(r.date))}` : ''} · ${r.commits_since ? tr("{0} since then", plural(r.commits_since, 'Commit', 'Commits')) : tr("none since then")}${inst}`;
 }
-const unreleasedTag = p => { const r = p.facts && p.facts.release; return r && r.commits_since >= 10 ? `<span class="tag" title="${esc(releaseText(p))}">${tr("{0} since {1}", num(r.commits_since), esc(r.tag))}</span>` : ''; };
 
 function signals(p) {
   const f = p.facts || {};
@@ -206,24 +176,6 @@ function blockProjects() {
     </button>`;
   };
   return mod('projects', tr("Your Projects"), tr("Decisions, pending results and due goals first"), `<div class="tiles">${list.map(tile).join('')}</div>`);
-}
-
-// one question: answer it or mark it done; answered ones show the reply until the next card
-
-function blockWaiting(limitPer = 2) {
-  const groups = visible().filter(p => p.card && openQs(p.card).length);
-  if (!groups.length) return '';
-  const total = groups.reduce((a, p) => a + openQs(p.card).length, 0);
-  const body = groups.map(p => {
-    const items = openQs(p.card);
-    // an open answer field stays visible even when its question sits below the fold
-    const cut = Math.max(limitPer, items.findIndex(w => w.id === answering) + 1);
-    const head = items.slice(0, cut), rest = items.slice(cut);
-    return `<div class="group"><div class="group-h">${plink(p.id)}<span class="count">${items.length}</span></div>
-      <ul class="qs">${head.map(w => question(w)).join('')}</ul>${rest.length ? `<details ${foldAttrs(`questions:${p.id}`)}><summary class="more">${tr("+ {0} more", rest.length)}</summary><ul class="qs">${rest.map(w => question(w)).join('')}</ul></details>` : ''}</div>`;
-  }).join('');
-  const start = total > 1 ? `<div class="round-start"><button class="btn primary" type="button" data-round-start>${tr("Decision round: all {0} in sequence", total)}</button></div>` : '';
-  return mod('waiting', tr("Waiting for you"), tr("{0} {1} only you can make. Agents read your answers in the next Run", total, total === 1 ? tr("Decision") : tr("Decisions")), `${start}<div class="groups">${body}</div>`);
 }
 
 function blockRecent(limit = 10) {
@@ -298,7 +250,6 @@ function blockAcross() {
       <div class="why">${esc(r.why)}</div>${myNote(r.id)}<div class="foot"><div class="who">${plink(r.project)}</div>${fbButtons(r.id)}</div>${adopt}</div>`;
   };
   const cards = [
-    ...(pf.patterns || []).map(s => ideaCard(s, s.projects, null, tr("Patterns"))),
     ...(pf.synergies || []).map(s => ideaCard(s, s.projects, null, tr("Connection"))),
     ...(pf.park_or_revive || []).map(verdict),
   ].filter(Boolean);
@@ -319,36 +270,100 @@ function missingCardsNote() {
   return `<div class="note" style="margin-top:24px">${tr("{0} no assessment yet: {1}. The next Agent Run writes it.", missing.length === 1 ? tr("One Project has") : tr("{0} Projects have", missing.length), missing.map(p => plink(p.id)).join(', '))} <button class="linkish" type="button" data-open-settings>${tr("How do I set up the Run?")}</button></div>`;
 }
 
-// ---------- Today: what needs the owner's attention ----------
-let showAllAttention = false;
+// ---------- Discover: what is new since the owner's previous session ----------
 let inspectedTask = null;
-function attentionItems() {
-  const projects = byAttention(visible());
-  const tasks = (S.tasks || []).filter(t => ['review', 'blocked'].includes(t.status)).map(t => ({ type: 'task', task: t, score: t.status === 'blocked' ? 100 : 90 }));
-  const goals = projects.filter(goalIsDue).map(p => ({ type: 'goal', p, score: 80, title: p.goal }));
-  const questions = projects.flatMap(p => p.card ? openQs(p.card).map((q, i) => ({ type: 'question', p, q, title: q.title, score: 50 - i, age: openSince(questionAge(q.id)) })) : []);
-  const problems = projects.flatMap(p => {
-    if (p.facts?.error === 'path_missing') return [{ type: 'problem', p, score: 75, title: tr("Project folder missing – check the path"), label: tr("Folder missing") }];
-    const s = safety(p);
-    // a risk that keeps growing for a week is news even when nobody asks about it
-    const growing = ['uncommitted', 'unpushed'].map(kind => streak(p, kind)).filter(r => r && r.trend === 'growing' && r.days >= 7 && p.status === 'active')
-      .map(r => ({ type: 'problem', p, score: 65, label: tr("Growing"), title: r.kind === 'uncommitted' ? tr("{0} uncommitted files, previously {1}", num(r.now.files), num(r.then.files)) : tr("{0} unpushed commits, previously {1}", num(r.now.commits), num(r.then.commits)), age: streakText({ ...r, trend: null }) }));
-    return [...growing, ...(s.ci === 'red' ? [{ type: 'problem', p, score: 70, title: tr("CI reports failed checks"), label: tr("CI failed"), age: s.ciAge }] : [])];
-  });
-  return [...tasks, ...goals, ...problems, ...questions].sort((a, b) => b.score - a.score);
+const ratedInFeed = new Set(); // proposals rated here stay visible in place until the next state
+const visitStamp = at => new Date(at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// Current proposals worth discovering; upkeep suggestions stay with the Projects.
+function feedProposals() {
+  return (S.proposals || []).filter(p => p.in_report && p.item && !(p.kind === 'suggestion' && p.item.type === 'cleanup'))
+    .map(p => ({ ...p, id: p.item.id || p.id, project: p.scope === '@portfolio' ? null : p.scope, firstSeen: p.first_seen }))
+    .filter(p => p.id && (!p.project || visible().some(v => v.id === p.project)));
 }
-function blockAttention() {
-  const items = attentionItems(), questions = items.filter(i => i.type === 'question').length;
+const isIdea = p => proposalCategory(p.item, p.kind) === 'idea';
+function proposalCard(p) {
+  const s = p.item, current = rated(p.id);
+  const source = p.kind === 'new_app' ? tr("New app") : p.kind === 'synergy' ? tr("Connection") : '';
+  const projects = p.project ? [p.project] : (s.projects || []).filter(byId);
+  const rate = [['up', tr("good")], ['later', tr("later")], ['down', tr("Reject")]].map(([v, label]) => `<button type="button" data-feed-rate="${v}" data-feed-item="${esc(p.id)}" aria-pressed="${current === v}">${label}</button>`).join('');
+  return `<article class="feed-card${current ? ' rated' : ''}"><div class="feed-source"><span class="tag">${isIdea(p) ? tr("Idea") : tr("Recommendation")}</span>${source ? `<span class="kind">${esc(source)}</span>` : ''}${projects.map(plink).join('')}</div>
+    <h3>${esc(s.title)}</h3>${s.why || s.pitch ? `<p class="why">${esc(s.why || s.pitch)}</p>` : ''}${s.because ? `<p class="why"><b>${tr("Because:")}</b> ${esc(s.because)}</p>` : ''}
+    <div class="feed-rate" role="group" aria-label="${tr("Rate this proposal")}">${rate}</div></article>`;
+}
+function feedNew() {
+  const all = feedProposals();
+  const fresh = newestIdeas(all.filter(p => newSinceVisit(p.first_seen))).sort((a, b) => Number(!isIdea(a)) - Number(!isIdea(b)));
+  let body;
+  if (fresh.length) body = `<div class="feed-cards">${fresh.map(proposalCard).join('')}</div>`;
+  else {
+    const latest = newestIdeas(all.filter(p => isIdea(p) && (S.feedback[p.id]?.value !== 'down' || ratedInFeed.has(p.id)))).slice(0, 3);
+    const quiet = S.changes && S.changes.has_baseline ? tr("Nothing new since your last visit.") : tr("From your next visit on, new proposals appear here.");
+    body = `<p class="feed-quiet">${quiet}</p>${latest.length ? `<h3 class="feed-sub">${tr("Latest")}</h3><div class="feed-cards">${latest.map(proposalCard).join('')}</div>` : ''}`;
+  }
+  return `<section class="feed-section feed-new"><h2 class="feed-h">${tr("New since your last visit")}${fresh.length ? ` <span class="count">${fresh.length}</span>` : ''}</h2>${body}</section>`;
+}
+// The same rating call as the Ideas tab, in one click: "later" uses the default snooze.
+async function rateFromFeed(id, v) {
+  const value = rated(id) === v ? null : v;
+  const until = value === 'later' ? addDays(S.today, S.snooze_days || 7) : undefined;
+  const msg = value === 'down' ? tr("Saved under “Rejected”. Agents will not propose this again.")
+    : value === 'up' ? tr("Saved under “Liked”. No Task assigned yet.")
+      : value === 'later' ? tr("Back on {0}.", fmtDate(until)) : null;
+  ratedInFeed.add(id);
+  await react(id, value, undefined, msg, until);
+}
+
+function taskInspection() {
   const selected = inspectedTask && (S.tasks || []).find(t => t.id === inspectedTask);
-  const inspection = selected ? `<div class="task-inspection"><button type="button" class="linkish" data-task-inspection-close>${tr("Close Task view")}</button>${trackedTask(selected, true)}</div>` : '';
-  if (!items.length) return `<section class="morning-attention quiet"><h2>${tr("Nothing is waiting for you right now")}</h2><p class="muted">${tr("No pending decisions, blocked Tasks or results to confirm.")}</p>${inspection}</section>`;
-  const row = item => {
-    if (item.type === 'task') return `<details class="attention-row" ${foldAttrs(`attention:${item.task.id}`)}><summary><span class="tag ask">${item.task.status === 'blocked' ? tr("Blocked") : tr("Review result")}</span><span class="attention-title">${esc(item.task.title)}</span><span class="faint">#${item.task.id}</span></summary><div class="attention-detail">${trackedTask(item.task)}</div></details>`;
-    const label = item.label || (item.type === 'goal' ? (item.p.goal_due < S.today ? tr("Goal overdue") : tr("Goal due today")) : tr("Decision"));
-    return `<div class="attention-row"><span class="tag ask">${label}</span><button type="button" class="linkish attention-title" data-attention-project="${esc(item.p.id)}" data-attention-tab="${item.type === 'problem' ? 'history' : 'work'}" data-attention-anchor="${esc(item.q ? `question:${item.q.id}` : item.type === 'problem' ? 'facts' : 'owner')}">${esc(item.title)}</button><span class="attention-project">${esc(item.p.name)}${item.age ? ` · ${esc(item.age)}` : ''}</span></div>`;
-  };
-  return `<section class="morning-attention"><div class="attention-head"><div><h2>${tr("Needs you")}</h2><p class="muted">${tr("{0} {1} for a decision or review.", items.length, items.length === 1 ? tr("item waiting") : tr("items waiting"))}</p></div>${questions ? `<button class="btn" type="button" data-round-start>${questions === 1 ? tr("Answer decision") : tr("{0} decisions in sequence", questions)}</button>` : ''}</div><div class="attention-list">${(showAllAttention ? items : items.slice(0, 5)).map(row).join('')}</div>${items.length > 5 ? `<button class="more" type="button" data-attention-all>${showAllAttention ? tr("show fewer again") : tr("show all {0}", items.length)}</button>` : ''}${inspection}</section>`;
+  return selected ? `<div class="task-inspection"><button type="button" class="linkish" data-task-inspection-close>${tr("Close Task view")}</button>${trackedTask(selected, true)}</div>` : '';
 }
+// Blocked Tasks and results to confirm; questions belong to their Project's voice.
+function feedWaiting() {
+  const tasks = (S.tasks || []).filter(t => ['blocked', 'review'].includes(t.status)).sort((a, b) => Number(a.status !== 'blocked') - Number(b.status !== 'blocked'));
+  const row = t => `<details class="attention-row" ${foldAttrs(`attention:${t.id}`)}><summary><span class="tag ask">${t.status === 'blocked' ? tr("Blocked") : tr("Review result")}</span><span class="attention-title">${esc(t.title)}</span><span class="faint">#${t.id}</span></summary><div class="attention-detail">${trackedTask(t)}</div></details>`;
+  return (tasks.length ? `<section class="feed-section feed-waiting"><h2 class="feed-h">${tr("Waiting for you")}</h2><div class="attention-list">${tasks.map(row).join('')}</div></section>` : '') + taskInspection();
+}
+
+const digestTitle = e => e.title_prefix ? `${tr(e.title_prefix)}: ${e.source_title}` : e.title;
+const digestRow = e => `<div class="change-item"><div class="h"><span class="change-kind">${esc(({ new: tr("New"), resolved: tr("No longer open"), decision_applied: tr("Answer incorporated") })[e.kind] || e.kind)}</span></div><div class="t">${e.project && e.target ? `<button type="button" class="linkish" data-digest-project="${esc(e.project)}" data-digest-target="${esc(JSON.stringify(e.target))}" title="${tr("Open in Project")}">${esc(digestTitle(e))}</button>` : esc(digestTitle(e))}</div>${e.detail ? `<div class="why">${esc(e.generated_detail ? tr(e.detail) : e.detail)}</div>` : ''}${e.next_step ? `<div class="why"><b>${tr("Next step:")}</b> ${esc(tr(e.next_step))}</div>` : ''}</div>`;
+// One card per Project with something to say: unread report content, digest entries or open questions.
+function feedVoices() {
+  const entries = (S.changes && S.changes.entries) || [];
+  const voices = visible().map(p => {
+    const news = entries.filter(e => e.project === p.id), open = p.card ? openQs(p.card).length : 0;
+    return { p, news, open, score: news.length + open + (projectUnread(p) ? 1 : 0) };
+  }).filter(v => v.score > 0)
+    .sort((a, b) => b.score - a.score || (lastWork(b.p) || '').localeCompare(lastWork(a.p) || '') || a.p.name.localeCompare(b.p.name));
+  if (!voices.length) return '';
+  const questions = voices.reduce((n, v) => n + v.open, 0);
+  const card = ({ p, news }) => {
+    const c = p.card, asked = c ? c.waiting_on_you.filter(w => rated(w.id) !== 'later') : [];
+    return `<article class="voice-card"><div class="voice-head">${plink(p.id)}${projectUnread(p) ? `<span class="pill new">${tr("unread")}</span>` : ''}</div>
+      ${c && c.headline ? `<p class="voice-headline">${esc(c.headline)}</p>` : ''}${c && c.personality ? `<p class="voice-line">„${esc(c.personality)}“</p>` : ''}
+      ${news.length ? `<div class="digest-items">${news.map(digestRow).join('')}</div>` : ''}${asked.length ? `<ul class="qs">${asked.map(w => question(w)).join('')}</ul>` : ''}</article>`;
+  };
+  const round = questions > 1 ? `<button class="btn" type="button" data-round-start>${tr("{0} decisions in sequence", questions)}</button>` : '';
+  return `<section class="feed-section feed-voices"><div class="feed-head"><h2 class="feed-h">${tr("Project voices")}</h2>${round}</div><div class="voice-cards">${voices.map(card).join('')}</div></section>`;
+}
+
+const unreleased = p => (p.facts?.release?.commits_since || 0) >= 10;
+// Upkeep across Projects in one quiet line; the Projects tab holds the details.
+function feedRoutine() {
+  const git = visible().filter(p => p.facts && p.facts.is_git);
+  const groups = [
+    [visible().filter(p => p.facts?.error === 'path_missing'), n => tr("{0} with a missing folder", n), () => ''],
+    [git.filter(p => safety(p).ci === 'red'), n => tr("CI failed in {0}", n), p => safety(p).ciAge],
+    [git.filter(p => safety(p).ahead > 0), n => tr("{0} with unpushed commits", n), p => tr("{0} local commits ahead of upstream", safety(p).ahead)],
+    [git.filter(p => safety(p).unsaved), n => tr("{0} with uncommitted changes", n), p => safety(p).unsaved],
+    [git.filter(unreleased), n => tr("{0} with commits since the last release", n), p => releaseText(p)],
+  ].filter(([list]) => list.length);
+  if (!groups.length) return '';
+  const count = list => `${num(list.length)} ${list.length === 1 ? tr("Project") : tr("Projects")}`;
+  const part = ([list, text, detail]) => `<span title="${esc(list.map(p => [p.name, detail(p)].filter(Boolean).join(': ')).join('\n'))}">${esc(text(count(list)))}</span>`;
+  return `<p class="feed-routine"><span class="feed-routine-label">${tr("Routine")}</span><span class="feed-routine-items">${groups.map(part).join(' · ')}</span><button class="linkish" type="button" data-nav="board">${tr("Go to Projects")}</button></p>`;
+}
+
 async function openTaskResult(id) {
   if (!(S.tasks || []).some(t => t.id === id)) return;
   inspectedTask = id;
@@ -358,13 +373,10 @@ async function openTaskResult(id) {
   if (el) { el.classList?.add('search-hit'); el.scrollIntoView?.({ block: 'center' }); el.focus({ preventScroll: true }); }
 }
 function renderHandover() {
-  const n = visible().length;
-  const greeting = (S.portfolio && S.portfolio.greeting) || tr("Good morning. Watching {0} {1}.", n, n === 1 ? tr("Project") : tr("Projects"));
-  return `<div class="handover">
-    <div class="greet"><div class="kicker">${tr("Today · {0} {1}", n, n === 1 ? tr("Project") : tr("Projects"))}</div><h2>${esc(greeting)}</h2></div>
-    ${blockAttention()}${blockFocus()}${blockChanges()}${githubOverview(visible())}
-    ${missingCardsNote()}
-  </div>`;
+  const c = S.changes || {}, greeting = S.portfolio && S.portfolio.greeting;
+  const since = c.has_baseline && Number.isFinite(Date.parse(c.since)) ? tr("Since your last visit · {0}", visitStamp(c.since)) : '';
+  const head = greeting || since ? `<div class="greet">${since ? `<div class="kicker">${esc(since)}</div>` : ''}${greeting ? `<h2>${esc(greeting)}</h2>` : ''}</div>` : '';
+  return `<div class="handover feed">${head}${feedNew()}${feedWaiting()}${feedVoices()}${githubOverview(visible())}${feedRoutine()}${missingCardsNote()}</div>`;
 }
 
 
@@ -377,20 +389,10 @@ async function saveWarning(project, key, clear = false) {
     toast(clear ? tr("This finding is shown as a warning again.") : tr("Saved as an intentional decision. Changed findings will be reported again."));
   } catch (e) { toast(`${tr("Not saved:")} ` + errText(e)); }
 }
-async function markChangesRead(token) {
-  try { await call('mark_changes_read', { token }); await load(false); toast(tr("Reading baseline saved. Newly added changes remain visible.")); }
-  catch (e) { toast(`${tr("Reading baseline not saved:")} ` + errText(e)); }
-}
-
-function handleAttentionClick(e, t) {
-  const attention = t.closest('[data-attention-project]');
-  if (attention) { openProjectTarget(attention.dataset.attentionProject, attention.dataset.attentionTab || 'work', attention.dataset.attentionAnchor); return true; }
-  if (t.closest('[data-attention-all]')) { showAllAttention = !showAllAttention; render(); return true; }
-  if (t.closest('[data-task-inspection-close]')) { inspectedTask = null; render(); return true; }
-  return false;
-}
-
 function handleOverviewClick(e, t) {
+  const rate = t.closest('[data-feed-rate]');
+  if (rate) { rateFromFeed(rate.dataset.feedItem, rate.dataset.feedRate); return true; }
+  if (t.closest('[data-task-inspection-close]')) { inspectedTask = null; render(); return true; }
   const digest = t.closest('[data-digest-project]');
   if (digest) { openDigestTarget(digest.dataset.digestProject, JSON.parse(digest.dataset.digestTarget)); return true; }
   const warningOpen = t.closest('[data-warning-open]');
@@ -409,4 +411,4 @@ function handleWarningInput(e) {
   return false;
 }
 
-export { blockAcross, blockAttention, blockNight, blockProjects, blockRecent, blockSafety, blockSpace, blockWeek, byAttention, collisionText, collisions, handleAttentionClick, handleOverviewClick, handleWarningInput, markChangesRead, noRemoteTag, openTaskResult, plural, projectTasks, releaseText, renderHandover, renderRunStatus, risk, safety, warningControls };
+export { blockAcross, blockNight, blockProjects, blockRecent, blockSafety, blockSpace, blockWeek, byAttention, collisionText, collisions, feedWaiting, handleOverviewClick, handleWarningInput, noRemoteTag, openTaskResult, plural, projectTasks, releaseText, renderHandover, renderRunStatus, risk, safety, warningControls };

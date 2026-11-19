@@ -31,7 +31,7 @@
 **Measured facts, your agent's judgement.** vWatch itself only measures: commits, uncommitted and unpushed work, branches, worktrees and CI state. It never calls a model and never writes to your repositories. The assessment comes from the agent you already use, which reads the repository and saves its report through the `vwatch` CLI.
 
 <p align="center">
-  <img src=".github/assets/tour.webp" alt="A tour through vWatch in its dark theme: today's overview with four open decisions and three focus items, the project tiles with each project's voice, the tidewatch project page with its next step and questions, and the ideas collection with ratings" width="880">
+  <img src=".github/assets/tour.webp" alt="A tour through vWatch in its dark theme: the Discover feed with new ideas to rate, the project tiles with each project's voice, the tidewatch project page with its next step and questions, and the ideas collection with ratings" width="880">
 </p>
 
 > [!NOTE]
@@ -45,8 +45,8 @@
 <td width="50%" valign="top"><b>Facts it measures itself</b><br>Uncommitted files, unpushed commits, unmerged branches, extra worktrees and failing CI come straight from Git and <code>gh</code>, never from a model.</td>
 </tr>
 <tr>
-<td valign="top"><b>Focus across projects</b><br>A daily portfolio brief names up to three things to focus on, patterns across projects, and projects worth parking or reviving.</td>
-<td valign="top"><b>Only what changed</b><br><code>vwatch due</code> tells the agent which projects changed, so the daily run reviews only those. "Since your last read" lists what is new in the reports.</td>
+<td valign="top"><b>Ideas worth reading</b><br>After the status reports, your agent makes a separate idea pass: new features, connections between projects and new app ideas, guided by your ratings. Upkeep stays in the reports.</td>
+<td valign="top"><b>Only what changed</b><br><code>vwatch due</code> tells the agent which projects changed, so the daily run reviews only those. "Discover" shows what is new since your last visit.</td>
 </tr>
 <tr>
 <td valign="top"><b>Your decisions stick</b><br>Rate each suggestion good, later or nonsense. The agent reads every rating, never brings back a rejected idea and learns your taste across projects.</td>
@@ -84,11 +84,11 @@ vWatch runs on Windows 11 and needs [Git](https://git-scm.com/download/win) on y
 
 ## A closer look
 
-### Today
+### Discover
 
-"Today" starts with what needs you: questions an agent left, results waiting for your confirmation and the brief's focus for the day. "Prepare Task" turns a focus item into a task for your agent. Routine Git activity never pushes a project to the top; unread reports and outdated reports are marked separately.
+"Discover" is a feed of what is new since your last visit: new ideas and recommendations first, each rated with one click, then results waiting for your confirmation, then each project speaking in its own voice about its news and questions. Routine Git upkeep shrinks to one quiet line.
 
-![The Today overview: the brief's greeting, four decisions from the ledger-lite, tidewatch, trailnotes and pixel-garden Cards, and three focus items with Prepare Task links](.github/assets/today.webp)
+![The Discover feed: the brief's greeting and new ideas from tidewatch, pixel-garden, trailnotes, ledger-lite and recipe-box, each with good, later and Reject buttons](.github/assets/today.webp)
 
 ### All projects
 
@@ -104,7 +104,7 @@ Each project gets a page with its purpose, current state and next step, your goa
 
 ### Ideas and recommendations
 
-Product ideas and recommendations such as upkeep and repairs are kept apart, each with its own rating round: press 1 for good, 2 for later, 3 for nonsense and optionally add a reason. Ratings are kept with the stable item, also after a later report drops it.
+Product ideas and recommendations such as next steps and repairs are kept apart, each with its own rating round: press 1 for good, 2 for later, 3 for nonsense and optionally add a reason. Ratings are kept with the stable item, also after a later report drops it.
 
 ![The ideas collection: separate tabs for ideas and recommendations, a field for your own idea, filters for new, liked, later, in progress, implemented, archived and rejected ideas, and two idea cards with good, later and Reject buttons](.github/assets/ideas.webp)
 

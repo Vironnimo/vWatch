@@ -1,7 +1,7 @@
 mod common;
 
 use chrono::Duration;
-use common::{card, demo_repo, make_repo, service};
+use common::{demo_repo, make_repo, service};
 use serde_json::{json, Value};
 use vwatch::VWatch;
 
@@ -21,7 +21,7 @@ fn token(result: &Value) -> &str {
 }
 
 fn suggestion(svc: &VWatch) -> String {
-    svc.put_card("demo", card(), false, false).unwrap();
+    common::save_card(svc, "demo", common::card_suggesting(), false).unwrap();
     svc.card("demo").unwrap()["card"]["suggestions"][0]["id"]
         .as_str()
         .unwrap()

@@ -45,7 +45,7 @@ Commits and lines measure activity, not time spent or quality; a coverage gap is
 
 ## Report
 
-Write the report in the language of the conversation. Start with the periods and each source's coverage. List at most 8 findings, strongest first. Each finding has a number, a title, the observation with its evidence (projects, files, commits, counts), the proposed change with its observable result, and a `Save as` line: `card <project-id>` for one project, `brief` for several projects, or `not saved` for an observation without an action. Name the category, `idea` for a new capability or simpler workflow, `recommendation` for upkeep or a next step. Before naming a card, check its suggestions in `vwatch card show <project-id>`: a card holds at most 4 of each category, so for a full category name the retained item the finding would replace. Close with one line naming lenses that lacked evidence and one question asking which findings to save.
+Write the report in the language of the conversation. Start with the periods and each source's coverage. List at most 8 findings, strongest first. Each finding has a number, a title, the observation with its evidence (projects, files, commits, counts), the proposed change with its observable result, and a `Save as` line: `card <project-id>` for one project, `brief` for several projects, or `not saved` for an observation without an action. Name the category, `idea` for a new capability or simpler workflow, `recommendation` for a change in how the user works or a next step. Before naming a card, check its suggestions in `vwatch card show <project-id>`: a card holds at most 4 of each category, so for a full category name the retained item the finding would replace. Close with one line naming lenses that lacked evidence and one question asking which findings to save.
 
 ```text
 Period <first-date> to <last-date>, compared with <comparison period>. Git activity covers both periods; vWatch records start <date> (<count> ratings, <count> tasks).
@@ -68,16 +68,17 @@ Which findings should I save as proposals?
 
 Save only the findings the user names, writing their text in the `report_language` from the context; use English when it is absent.
 
-For a card, read every page of `vwatch context <project-id>` and keep its token. Skip a finding that a `retained_proposals` entry already covers and tell the user its ID. Write a UTF-8 JSON file in your temporary folder whose `suggestions` list holds every current suggestion as `{"id": "<its id>"}`, except one the user agreed to replace, plus the new item without `id`: `category`, `type` (`next`, `feature`, `cleanup` or `park`), `title`, `why`, `evidence` and `done_when`. Word limits: `title` 8, `why` 25, `done_when` 20. Save it:
+Read `vwatch ideas context` and keep its tokens. Skip a finding that a current suggestion or an `earlier_proposals` entry already covers and tell the user its ID.
+
+For a card, write a UTF-8 JSON file in your temporary folder whose `suggestions` list holds every current suggestion of that project as `{"id": "<its id>"}`, except one the user agreed to replace, plus the new item without `id`: `category`, `type` (`next`, `feature` or `park`), `title`, `why`, `evidence` and `done_when`. Word limits: `title` 8, `why` 25, `done_when` 20.
+
+For the brief, write a file whose `synergies` list holds every current synergy as `{"id": "<its id>"}` plus the new item: `category`, `title`, `why`, `projects` (project IDs) and `evidence`, with the same word limits.
+
+Save the brief file first with `portfolio_token`, then each card file with that project's `context_token`:
 
 ```powershell
-vwatch card put <project-id> --context-token <context-token> --merge --file "<card-file>"
-```
-
-For the brief, save card findings first. Then read every page of `vwatch portfolio context`, and write a file whose `synergies` list holds every current synergy as `{"id": "<its id>"}` plus the new item: `category`, `title`, `why`, `projects` (project IDs) and `evidence`, with the same word limits. Save it:
-
-```powershell
-vwatch portfolio put --context-token <context-token> --merge --file "<brief-file>"
+vwatch ideas put --portfolio --context-token <portfolio-token> --file "<brief-ideas-file>"
+vwatch ideas put --project <project-id> --context-token <context-token> --file "<suggestions-file>"
 ```
 
 Done when each receipt marks the new items `new` and the retained ones `kept`. Report the saved items with their IDs; the user rates them in the window like other proposals.

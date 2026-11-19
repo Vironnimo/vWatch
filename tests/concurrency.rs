@@ -239,9 +239,7 @@ fn language_changes_guard_pending_reports_without_rewriting_content_or_read_stat
         .unwrap();
     let card = svc.card("demo").unwrap();
     let portfolio = svc.portfolio().unwrap();
-    let state = svc.state(false).unwrap();
-    svc.mark_changes_read(state["changes"]["token"].as_str().unwrap())
-        .unwrap();
+    svc.state(true).unwrap();
     let before = svc.state(false).unwrap();
     let due = svc.due(14, false).unwrap();
     let card_before = card_token(&svc, "demo");
@@ -425,7 +423,7 @@ fn stale_briefs_preserve_cards_owner_reactions_and_ideas() {
     svc.put_portfolio(
         json!({
             "greeting": "Guten Morgen",
-            "focus": [{"id": "focus-context", "project": "demo", "title": "Tests prüfen", "why": "Release vorbereiten"}]
+            "park_or_revive": [{"id": "vd-context", "project": "demo", "verdict": "finish", "why": "Release vorbereiten"}]
         }),
         false,
         false,
@@ -448,8 +446,7 @@ fn stale_briefs_preserve_cards_owner_reactions_and_ideas() {
     rejected_portfolio_leaves_state(&svc, &token);
 
     let token = portfolio_token(&svc);
-    svc.set_feedback("focus-context", Some("done"), None)
-        .unwrap();
+    svc.set_feedback("vd-context", Some("up"), None).unwrap();
     rejected_portfolio_leaves_state(&svc, &token);
 
     let token = portfolio_token(&svc);
@@ -524,7 +521,7 @@ fn changing_only_a_snooze_date_invalidates_both_contexts() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    let saved = svc.put_card("demo", card(), false, false).unwrap();
+    let saved = common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     let item = saved["items"][0]["id"].as_str().unwrap();
     svc.put_portfolio(json!({"greeting": "Guten Morgen"}), false, false)
         .unwrap();
@@ -722,8 +719,23 @@ fn simultaneous_projects_cannot_claim_the_same_item_id() {
     for name in ["demo", "other"] {
         let repo = make_repo(tmp.path(), name, &["2026-09-29T10:00:00"]);
         svc.add_project(repo.to_str().unwrap(), None, None).unwrap();
+        svc.put_card(name, card(), false, false).unwrap();
     }
-    let tokens = [card_token(&svc, "demo"), card_token(&svc, "other")];
+    let ideas = svc.ideas_context().unwrap();
+    let tokens: Vec<String> = ["demo", "other"]
+        .iter()
+        .map(|id| {
+            ideas["projects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == *id)
+                .unwrap()["context_token"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
     let (first, _) = service(tmp.path());
     let (second, _) = service(tmp.path());
     let barrier = Barrier::new(2);
@@ -736,13 +748,12 @@ fn simultaneous_projects_cannot_claim_the_same_item_id() {
                 let barrier = &barrier;
                 scope.spawn(move || {
                     barrier.wait();
-                    svc.put_card_guarded(
-                        project,
-                        card_with(json!({"suggestions": [{
+                    svc.put_proposals_guarded(
+                        Some(project),
+                        json!({"suggestions": [{
                             "id": "sg-shared", "type": "feature", "title": "Offline nutzen",
                             "why": "Auch unterwegs arbeiten"
-                        }]})),
-                        false,
+                        }]}),
                         false,
                         Some(token),
                     )
@@ -756,12 +767,8 @@ fn simultaneous_projects_cannot_claim_the_same_item_id() {
     });
     let winner = one_winner(&results, "invalid_card");
     let projects = ["demo", "other"];
-    assert_eq!(svc.card(projects[winner]).unwrap()["version"], 1);
-    assert!(svc
-        .store()
-        .latest_card(projects[1 - winner])
-        .unwrap()
-        .is_none());
+    assert_eq!(svc.card(projects[winner]).unwrap()["version"], 2);
+    assert_eq!(svc.card(projects[1 - winner]).unwrap()["version"], 1);
     svc.set_feedback("sg-shared", Some("up"), None).unwrap();
     assert_eq!(svc.feedback(None).unwrap()[0]["project"], projects[winner]);
 }

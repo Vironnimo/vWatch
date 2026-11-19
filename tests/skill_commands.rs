@@ -30,11 +30,10 @@ fn template(home: &Path, repo: &Path) {
         .add_project(repo.to_str().unwrap(), Some("demo"), None)
         .unwrap();
     let card = common::card_with(json!({
-        "waiting_on_you": [{"title":"Welcher Export?", "source":"README", "options": []}]
+        "waiting_on_you": [{"title":"Welcher Export?", "source":"README", "options": []}],
+        "suggestions": common::card_suggesting()["suggestions"],
     }));
-    service
-        .put_card("demo", card.clone(), false, false)
-        .unwrap();
+    common::save_card(&service, "demo", card, false).unwrap();
     service
         .put_portfolio(json!({"greeting":"Guten Morgen"}), false, false)
         .unwrap();
@@ -46,6 +45,7 @@ fn template(home: &Path, repo: &Path) {
         .unwrap();
     // An assignment changes the context. The completed-run recipe assumes the
     // preceding card and brief steps have incorporated that assignment.
+    // A card read back in full echoes its stored proposals, which a status write accepts unchanged.
     let current_card = service.card("demo").unwrap()["card"].clone();
     service
         .put_card("demo", current_card, false, false)
@@ -81,7 +81,14 @@ fn fixture(home: &Path, template: &Path, repo: &Path, command: &str) -> HashMap<
         &report_file,
         json!({"status":"done", "result":"Export opens successfully", "evidence":"Export file checked"}).to_string(),
     ).unwrap();
-    let context = if command.contains("portfolio ") {
+    let brief_ideas_file = home.join("brief ideas.json");
+    std::fs::write(&brief_ideas_file, json!({"new_apps": []}).to_string()).unwrap();
+    let suggestions_file = home.join("suggestions input.json");
+    std::fs::write(&suggestions_file, json!({"suggestions": []}).to_string()).unwrap();
+    let ideas = service.ideas_context().unwrap();
+    let context = if command.contains("ideas put") {
+        ideas["projects"][0].clone()
+    } else if command.contains("portfolio ") {
         service.portfolio_context(&[]).unwrap()
     } else {
         service.context("demo").unwrap()
@@ -106,6 +113,18 @@ fn fixture(home: &Path, template: &Path, repo: &Path, command: &str) -> HashMap<
         ),
         ("card-file", card_file.to_string_lossy().into_owned()),
         ("brief-file", brief_file.to_string_lossy().into_owned()),
+        (
+            "brief-ideas-file",
+            brief_ideas_file.to_string_lossy().into_owned(),
+        ),
+        (
+            "suggestions-file",
+            suggestions_file.to_string_lossy().into_owned(),
+        ),
+        (
+            "portfolio-token",
+            ideas["portfolio_token"].as_str().unwrap().to_owned(),
+        ),
         ("report-file", report_file.to_string_lossy().into_owned()),
         ("display-name", "Renamed project".to_owned()),
         ("existing-folder", repo.to_string_lossy().into_owned()),

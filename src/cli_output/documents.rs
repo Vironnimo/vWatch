@@ -83,8 +83,26 @@ pub(super) fn render(command: &str, data: &Value, data_dir: &std::path::Path, ou
             }
             tree(out, &view, 0);
         }
-        "card.put" | "portfolio.put" | "card.restore" | "portfolio.restore" => {
-            let subject = if command.starts_with("card.") {
+        "ideas.context" => {
+            line(
+                out,
+                0,
+                &format!(
+                    "Idea context for {} projects and the portfolio brief.",
+                    list(&data["projects"]).len()
+                ),
+            );
+            line(out, 0, "Note: each project carries its own context_token; portfolio_token saves the brief's proposals.");
+            tree(out, data, 0);
+        }
+        "card.put" | "portfolio.put" | "card.restore" | "portfolio.restore" | "ideas.put" => {
+            let subject = if command == "ideas.put" {
+                if data["project"].is_string() {
+                    "Suggestions"
+                } else {
+                    "Brief proposals"
+                }
+            } else if command.starts_with("card.") {
                 "Card"
             } else {
                 "Portfolio brief"
@@ -120,7 +138,7 @@ pub(super) fn render(command: &str, data: &Value, data_dir: &std::path::Path, ou
             if let Some(token) = data.get("context_token") {
                 field(out, "Context token", token, 0);
             }
-            if matches!(command, "card.put" | "portfolio.put") {
+            if matches!(command, "card.put" | "portfolio.put" | "ideas.put") {
                 fields(out, data, &["project"], 0);
                 for key in ["changed_fields", "unfilled_fields"] {
                     if let Some(value) = data.get(key) {

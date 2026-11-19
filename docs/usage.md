@@ -4,7 +4,7 @@ vWatch shows all your software projects in one window: where each one stands, wh
 
 - [What vWatch knows](#what-vwatch-knows)
 - [The window](#the-window)
-- [Ratings, questions and focus](#ratings-questions-and-focus)
+- [Ratings and questions](#ratings-and-questions)
 - [Ideas and recommendations](#ideas-and-recommendations)
 - [Handing work to an agent](#handing-work-to-an-agent)
 - [Reading what changed](#reading-what-changed)
@@ -18,7 +18,7 @@ vWatch shows all your software projects in one window: where each one stands, wh
 vWatch holds two kinds of data:
 
 - **Facts** it measures itself from Git: activity, configured remotes, uncommitted and unpushed work, additional worktrees and branches, and GitHub CI state through `gh`. A remote is not proof of a backup; missing measurements remain unknown.
-- **Interpretation** written by coding agents through the CLI: one Card per project and one cross-project portfolio brief with focus items, patterns, synergies and ideas. `vwatch due` tells an agent which projects actually changed, so a daily run only re-analyses those.
+- **Interpretation** written by coding agents through the CLI: one Card per project and one cross-project portfolio brief, plus proposals: product ideas, next steps, connections between projects and new app ideas. `vwatch due` tells an agent which projects actually changed, so a daily run only re-analyses those; a separate idea pass then looks for new proposals.
 
 The window itself never calls a model and never writes to your repositories.
 
@@ -26,9 +26,9 @@ The window itself never calls a model and never writes to your repositories.
 
 Four always-reachable areas organize the window:
 
-- **Today** brings together decisions, blocked work, results awaiting your confirmation, next steps and unread reports. Routine Git work does not determine the attention order. Unread content and an outdated agent report are different signals.
+- **Discover** is a feed of what is new since your last visit: new proposals first, ideas before recommendations, each rated in place; then blocked work and results awaiting your confirmation; then the project voices with their headline, personality line, unread report changes and open questions; and one routine line counting missing folders, failed CI, unpushed or uncommitted work and unreleased commits. When nothing is new, it shows the latest ideas.
 - **Projects** shows project voices and tasks, and opens each project as a full page with its handbook, history and facts.
-- **Ideas & recommendations** separates product ideas from next steps and upkeep, with ratings for each.
+- **Ideas & recommendations** is the archive of every proposal, with filters, rating rounds and status actions.
 - **Statistics** compares saved measurements and content changes.
 
 A compact report-status control beside fact freshness shows the last check's completion time, which project reports changed and which were kept, plus any unfinished work. Failures and pending replies remain visible in its label.
@@ -43,19 +43,19 @@ A project page begins with purpose, current state, next step and its project voi
 
 Deliberate choices such as local-only work or a needed worktree can be acknowledged with a reason. The measured fact stays visible, and the warning returns if the situation worsens. "Later" offers tomorrow, next week or a chosen date.
 
-## Ratings, questions and focus
+## Ratings and questions
 
-You rate every suggestion in the window (good / later / Reject), optionally with a short reason, answer or dismiss the questions a Card asks you, and tick off focus items. Agents read these reactions with the rated item itself, never bring back a rejected idea, learn your taste across projects and carry your answers into the next Card.
+You rate every suggestion in the window (good / later / Reject), optionally with a short reason, and answer or dismiss the questions a Card asks you. Agents read these reactions with the rated item itself, never bring back a rejected idea, learn your taste across projects and carry your answers into the next Card.
 
 Tasks and ideas show the action, reason and completion criterion without agent estimates of duration or effort. Owner-set due dates and measured activity remain available.
 
 ## Ideas and recommendations
 
-The collection **Ideas & recommendations** opens with product ideas: new capabilities, simpler user workflows, new apps and your own ideas. **Recommendations** separately holds next steps, upkeep, repairs and safeguarding. Agents classify project suggestions and cross-project proposals explicitly and evaluate both directions independently, without a quota to invent content. Project cards allow up to four proposals per category so maintenance does not occupy the space for ideas.
+The collection **Ideas & recommendations** opens with product ideas: new capabilities, simpler user workflows, new apps and your own ideas. **Recommendations** separately holds next steps and repairs; routine upkeep such as pushing, releasing or cleaning up stays in the project report, not among proposals. Agents classify project suggestions and cross-project proposals explicitly and evaluate both directions independently, without a quota to invent content. Project cards allow up to four proposals per category so maintenance does not occupy the space for ideas.
 
 Both categories have their own counts and rating rounds: 1 good, 2 later, 3 Reject, with an optional reason. Filters separate "New", "Liked", "Later", "In progress", "Implemented", "Archived", "Rejected" and "All" within the selected category. A positive rating never creates an assignment. Reclassification preserves stable IDs, first appearance, feedback and tasks. Every proposal remains findable after a later report omits it. Deferred proposals return to "New" when their date arrives.
 
-Ideas sort newest first by the first saved appearance of their stable ID, including on project pages. Rewriting or reintroducing an older idea does not make it new. Each project review includes reflection on useful improvements, followed by a synthesis across all projects, even when reports are current. Agents save worthwhile proposals, respect rejected or deferred ideas, and report what was newly added or why a considered direction did not qualify.
+Ideas sort newest first by the first saved appearance of their stable ID, including on project pages. Rewriting or reintroducing an older idea does not make it new. After the status reports, each daily run makes a separate idea pass with a lean context: each project's purpose and use, the current proposals and your ratings. Agents save worthwhile proposals, respect rejected or deferred ideas, learn from your ratings and notes, and may save nothing when nothing qualifies.
 
 Your own ideas can be edited in place with guarded undo and preserved history; an edit requires a new agent assessment. Removing an idea moves it to restorable trash.
 
@@ -69,15 +69,15 @@ vWatch retains the task and its source even when a suggestion leaves the current
 
 ## Reading what changed
 
-"Since your last read" lists changes in project reports: progress, open ends, questions, documented decisions and incorporated replies. Routine Git changes stay in project facts and never generate digest entries. An open end disappearing means the Card no longer lists it, not proof of completion.
+The project voices on Discover list changes in project reports since your previous visit: progress, open ends, questions, documented decisions and incorporated replies. Routine Git changes stay in project facts and never generate digest entries. An open end disappearing means the Card no longer lists it, not proof of completion.
 
-Project and activity markers share the explicit read snapshot. Even the first visit does not create a read baseline: use "Mark current state as read" after reading. Refreshing facts or reopening the window never acknowledges reports.
+"New" counts from your previous session: when you open the window an hour or more after your last visit, everything you saw then counts as read. Refreshing facts or opening a project does not change this.
 
 ## Statistics and history
 
 Statistics retain facts refreshes in SQLite, including failed measurements: every change and the first observation of each UTC day. They show source lines, language shares, files, commits, changed lines, frequently changed files, local work and confirmed task completions over a chosen period. Source counts describe the working tree, including uncommitted files, with documentation/configuration separate and common generated/dependency files excluded heuristically. Unknown or incomplete measurements never become zeroes; folder, branch or counting-method changes break size comparisons. The Git activity reconstruction has its own coverage and remains distinct from observed state.
 
-Cards remain editable JSON documents through the guarded CLI. Each saved version and content change is recorded in the same database transaction, so the live UI and history agree. "Change history" shows previous and new values for reports, project intent, ideas, proposals, tasks, feedback and warning decisions; any two Card or brief versions can be compared. Unchanged large statistics payloads share storage, and a refresh that repeats the previous observation on the same UTC day is not saved again. Reading history never acknowledges unread reports.
+Cards remain editable JSON documents through the guarded CLI. Each saved version and content change is recorded in the same database transaction, so the live UI and history agree. "Change history" shows previous and new values for reports, project intent, ideas, proposals, tasks, feedback and warning decisions; any two Card or brief versions can be compared. Unchanged large statistics payloads share storage, and a refresh that repeats the previous observation on the same UTC day is not saved again. Reading history does not change what counts as new.
 
 ## Installation folder and settings
 

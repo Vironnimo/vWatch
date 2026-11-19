@@ -76,17 +76,17 @@ fn merge_keeps_unsent_fields_and_rated_ids() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    let first = svc
-        .put_card(
-            "demo",
-            card_with(json!({
-                "features": ["Suche"],
-                "handbook": {"installed": {"version": "1.0", "path": "C:/Apps/Demo.exe"}}
-            })),
-            false,
-            false,
-        )
-        .unwrap();
+    let first = common::save_card(
+        &svc,
+        "demo",
+        card_with(json!({
+            "features": ["Suche"],
+            "handbook": {"installed": {"version": "1.0", "path": "C:/Apps/Demo.exe"}},
+            "suggestions": common::card_suggesting()["suggestions"],
+        })),
+        false,
+    )
+    .unwrap();
     let sid = first["items"][0]["id"].as_str().unwrap().to_owned();
     let handbook = svc.card("demo").unwrap()["card"]["handbook"].clone();
     assert_eq!(handbook["installed"]["open"], "");
@@ -121,7 +121,7 @@ fn merge_keeps_unsent_fields_and_rated_ids() {
     expected["headline"] = json!("Noch neuer");
     assert_eq!(new_card, &expected);
     assert_eq!(
-        svc.store().card_version("demo", 2).unwrap().unwrap().data,
+        svc.store().card_version("demo", 3).unwrap().unwrap().data,
         legacy
     );
 }
@@ -136,9 +136,8 @@ fn kept_items_need_only_their_id_and_receipts_name_each_change() {
         {"type": "feature", "title": "Dark Mode", "why": "Weil nachts.", "evidence": "ui/app.css"},
         {"type": "cleanup", "title": "Logs kürzen", "why": "Sie wachsen."}
     ]);
-    let saved = svc
-        .put_card("demo", card_with(json!({"suggestions": two})), false, false)
-        .unwrap();
+    let saved =
+        common::save_card(&svc, "demo", card_with(json!({"suggestions": two})), false).unwrap();
     let changes = |saved: &Value| {
         saved["items"]
             .as_array()
@@ -155,39 +154,38 @@ fn kept_items_need_only_their_id_and_receipts_name_each_change() {
     let original = svc.card("demo").unwrap()["card"]["suggestions"][0].clone();
     // An id alone keeps the saved wording; a sent item with its id is an edit.
     let edited = json!({"suggestions": [{"id": dark}, {"id": logs, "type": "cleanup", "title": "Logs rotieren", "why": "Sie wachsen."}]});
-    let dry = svc.put_card("demo", edited.clone(), true, true).unwrap();
+    let dry = svc
+        .put_proposals(Some("demo"), edited.clone(), true)
+        .unwrap();
     assert_eq!(changes(&dry), [json!("kept"), json!("edited")]);
-    let saved = svc.put_card("demo", edited, true, false).unwrap();
+    let saved = svc.put_proposals(Some("demo"), edited, false).unwrap();
     assert_eq!(changes(&saved), [json!("kept"), json!("edited")]);
     assert_eq!(
         svc.card("demo").unwrap()["card"]["suggestions"][0],
         original
     );
     // An item left out of the current card can come back by its id.
-    svc.put_card("demo", json!({"suggestions": [{"id": logs}]}), true, false)
-        .unwrap();
-    let saved = svc
-        .put_card(
-            "demo",
-            json!({"suggestions": [{"id": logs}, {"id": dark}]}),
-            true,
-            false,
-        )
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions": [{"id": logs}]}), true).unwrap();
+    let saved = common::save_card(
+        &svc,
+        "demo",
+        json!({"suggestions": [{"id": logs}, {"id": dark}]}),
+        true,
+    )
+    .unwrap();
     assert_eq!(changes(&saved), [json!("kept"), json!("restored")]);
     assert_eq!(
         svc.card("demo").unwrap()["card"]["suggestions"][1],
         original
     );
     // An id no saved version has is refused when it stands alone and reported when it carries content.
-    let error = svc
-        .put_card(
-            "demo",
-            json!({"suggestions": [{"id": "sg-invented"}]}),
-            true,
-            false,
-        )
-        .unwrap_err();
+    let error = common::save_card(
+        &svc,
+        "demo",
+        json!({"suggestions": [{"id": "sg-invented"}]}),
+        true,
+    )
+    .unwrap_err();
     assert_eq!(error.code, "invalid_card");
     assert!(
         error.message.contains("suggestions[0].id"),
@@ -203,12 +201,11 @@ fn kept_items_need_only_their_id_and_receipts_name_each_change() {
         .find(|i| i["kind"] == "question")
         .unwrap()["id"]
         .clone();
-    let error = svc
-        .put_card("demo", json!({"suggestions": [{"id": qid}]}), true, false)
-        .unwrap_err();
+    let error =
+        common::save_card(&svc, "demo", json!({"suggestions": [{"id": qid}]}), true).unwrap_err();
     assert_eq!(error.code, "invalid_card");
     let invented = json!({"suggestions": [{"id": "sg-invented", "type": "feature", "title": "Export", "why": "Gewünscht."}]});
-    let saved = svc.put_card("demo", invented, true, false).unwrap();
+    let saved = svc.put_proposals(Some("demo"), invented, false).unwrap();
     assert!(
         saved["warnings"]
             .as_array()
@@ -218,17 +215,23 @@ fn kept_items_need_only_their_id_and_receipts_name_each_change() {
         "{saved}"
     );
     // The brief keeps its items the same way.
-    let brief =
-        json!({"greeting": "Moin", "patterns": [{"title": "Muster", "why": "Überall gleich."}]});
-    let saved = svc.put_portfolio(brief, false, false).unwrap();
+    svc.put_portfolio(json!({"greeting": "Moin"}), false, false)
+        .unwrap();
+    let saved = svc
+        .put_proposals(
+            None,
+            json!({"synergies": [{"title": "Muster", "why": "Überall gleich."}]}),
+            false,
+        )
+        .unwrap();
     assert_eq!(changes(&saved), [json!("new")]);
-    let pattern = saved["items"][0]["id"].clone();
+    let synergy = saved["items"][0]["id"].clone();
     let kept = svc
-        .put_portfolio(json!({"patterns": [{"id": pattern}]}), true, false)
+        .put_proposals(None, json!({"synergies": [{"id": synergy}]}), false)
         .unwrap();
     assert_eq!(changes(&kept), [json!("kept")]);
     assert_eq!(
-        svc.portfolio().unwrap()["portfolio"]["patterns"][0]["why"],
+        svc.portfolio().unwrap()["portfolio"]["synergies"][0]["why"],
         "Überall gleich."
     );
 }
@@ -243,35 +246,41 @@ fn item_ids_cannot_transfer_reactions_between_documents() {
         .unwrap();
     svc.add_project(second.to_str().unwrap(), None, None)
         .unwrap();
-    let mut original = card();
+    for id in ["demo", "second"] {
+        svc.put_card(id, card(), false, false).unwrap();
+    }
+    svc.put_portfolio(json!({"greeting": "Moin"}), false, false)
+        .unwrap();
+    let mut original = common::card_suggesting();
     original["suggestions"][0]["id"] = json!("shared-item");
-    svc.put_card("demo", original.clone(), false, false)
+    let original = json!({"suggestions": original["suggestions"]});
+    svc.put_proposals(Some("demo"), original.clone(), false)
         .unwrap();
     svc.set_feedback("shared-item", Some("down"), Some("Passt nicht"))
         .unwrap();
     // Reusing an id in its own card preserves the owner's rating.
-    svc.put_card("demo", original.clone(), false, false)
+    svc.put_proposals(Some("demo"), original.clone(), false)
         .unwrap();
     for dry_run in [true, false] {
         let err = svc
-            .put_card("second", original.clone(), false, dry_run)
+            .put_proposals(Some("second"), original.clone(), dry_run)
             .unwrap_err();
         assert_eq!(err.code, "invalid_card");
         assert!(err.message.contains("suggestions[0].id"), "{err:?}");
     }
-    assert_eq!(svc.card("second").unwrap_err().code, "no_card");
-    let brief = json!({"greeting": "Moin", "new_apps": [{
+    assert_eq!(svc.card("second").unwrap()["version"], 1);
+    let apps = json!({"new_apps": [{
         "id": "shared-item", "title": "Andere Idee", "pitch": "Ein Werkzeug", "because": "Hilft"
     }]});
     assert_eq!(
-        svc.put_portfolio(brief, false, false).unwrap_err().code,
+        svc.put_proposals(None, apps, false).unwrap_err().code,
         "invalid_portfolio"
     );
     // Dropping a rejected item must not free its id to acquire a different meaning elsewhere.
-    svc.put_card("demo", json!({"suggestions": []}), true, false)
+    svc.put_proposals(Some("demo"), json!({"suggestions": []}), false)
         .unwrap();
     assert_eq!(
-        svc.put_card("second", original, false, false)
+        svc.put_proposals(Some("second"), original, false)
             .unwrap_err()
             .code,
         "invalid_card"
@@ -279,38 +288,40 @@ fn item_ids_cannot_transfer_reactions_between_documents() {
     let reactions = svc.feedback(None).unwrap();
     assert_eq!(reactions[0]["project"], "demo");
     assert_eq!(reactions[0]["value"], "down");
-    // A focus item's project is its subject; the portfolio still owns its identity.
-    let brief = json!({"greeting": "Moin", "focus": [{
-        "id": "focus-owned", "project": "demo", "title": "Prüfen", "why": "Hilft"
+    // A verdict's project is its subject; the portfolio still owns its identity.
+    let brief = json!({"greeting": "Moin", "park_or_revive": [{
+        "id": "vd-owned", "project": "demo", "verdict": "finish", "why": "Hilft"
     }]});
     svc.put_portfolio(brief.clone(), false, false).unwrap();
-    svc.set_feedback("focus-owned", Some("done"), None).unwrap();
+    svc.set_feedback("vd-owned", Some("up"), None).unwrap();
     svc.put_portfolio(brief, false, false).unwrap();
     svc.put_portfolio(json!({"greeting": "Moin"}), false, false)
         .unwrap();
-    let mut different_item = card();
-    different_item["suggestions"][0]["id"] = json!("focus-owned");
+    let mut different_item = common::card_suggesting();
+    different_item["suggestions"][0]["id"] = json!("vd-owned");
     assert_eq!(
-        svc.put_card("demo", different_item, false, false)
-            .unwrap_err()
-            .code,
+        svc.put_proposals(
+            Some("demo"),
+            json!({"suggestions": different_item["suggestions"]}),
+            false
+        )
+        .unwrap_err()
+        .code,
         "invalid_card"
     );
     for (id, removed) in [("unrated-omitted", false), ("removed-source", true)] {
-        let proposal = card_with(
-            json!({"suggestions":[{"id":id,"type":"feature","title":"Reserviert","why":"Historische Identität"}]}),
-        );
-        svc.put_card("demo", proposal.clone(), false, false)
+        let proposal = json!({"suggestions":[{"id":id,"type":"feature","title":"Reserviert","why":"Historische Identität"}]});
+        svc.put_proposals(Some("demo"), proposal.clone(), false)
             .unwrap();
         if removed {
             svc.remove_project("demo").unwrap();
         } else {
-            svc.put_card("demo", json!({"suggestions":[]}), true, false)
+            svc.put_proposals(Some("demo"), json!({"suggestions":[]}), false)
                 .unwrap();
         }
         for dry_run in [true, false] {
             let error = svc
-                .put_card("second", proposal.clone(), false, dry_run)
+                .put_proposals(Some("second"), proposal.clone(), dry_run)
                 .unwrap_err();
             assert_eq!(error.code, "invalid_card");
             assert!(error.message.contains(id));
@@ -352,12 +363,12 @@ fn invalid_cards_are_refused_with_field_paths() {
         "{}",
         err.message
     );
-    let empty_title = json!({"suggestions": [{"type": "feature", "title": "", "why": "w"}]});
+    let empty_title = json!({"waiting_on_you": [{"title": ""}]});
     let err = svc
         .put_card("demo", card_with(empty_title), false, false)
         .unwrap_err();
     assert!(
-        err.message.contains("suggestions[0].title"),
+        err.message.contains("waiting_on_you[0].title"),
         "{}",
         err.message
     );
@@ -373,8 +384,14 @@ fn invalid_cards_are_refused_with_field_paths() {
         err.message
     );
     // a dry run reports what would be saved and saves nothing; new items get their id only when saved
+    let question = json!([{"title": "Welche Farbe?"}]);
     let tried = svc
-        .put_card("demo", card_with(json!({"colour": "blue"})), false, true)
+        .put_card(
+            "demo",
+            card_with(json!({"colour": "blue", "waiting_on_you": question})),
+            false,
+            true,
+        )
         .unwrap();
     assert_eq!(
         (tried["saved"].as_bool(), tried["warnings"].clone()),
@@ -385,7 +402,7 @@ fn invalid_cards_are_refused_with_field_paths() {
     let saved = svc
         .put_card(
             "demo",
-            card_with(json!({"colour": "blue", "vision": {"statement": "Ziel", "size": 3}})),
+            card_with(json!({"colour": "blue", "vision": {"statement": "Ziel", "size": 3}, "waiting_on_you": question})),
             false,
             false,
         )
@@ -399,27 +416,30 @@ fn invalid_cards_are_refused_with_field_paths() {
     );
     // Explicit invalid payload values never turn into deletions or fresh item identities.
     let kept_card = svc.card("demo").unwrap();
-    let existing_id = kept_card["card"]["suggestions"][0]["id"].clone();
+    let existing_id = kept_card["card"]["waiting_on_you"][0]["id"].clone();
     for (payload, field) in [
         (json!({"suggestions": null}), "suggestions:"),
         (json!({"handbook": null}), "handbook:"),
         (json!({"stack": null}), "stack:"),
         (
-            json!({"suggestions": [
-                {"id": existing_id, "type": "feature", "title": "Erster Vorschlag", "why": "Erster Grund"},
-                {"id": existing_id, "type": "feature", "title": "Zweiter Vorschlag", "why": "Zweiter Grund"}
+            json!({"waiting_on_you": [
+                {"id": existing_id, "title": "Erste Frage?"},
+                {"id": existing_id, "title": "Zweite Frage?"}
             ]}),
-            "suggestions[1].id:",
+            "waiting_on_you[1].id:",
         ),
         (
-            json!({"waiting_on_you": [{"id": existing_id, "title": "Frage"}]}),
-            "waiting_on_you[0].id:",
+            json!({"suggestions": [{"id": existing_id, "type": "feature", "title": "Vorschlag", "why": "Grund"}]}),
+            "Duplicate id",
         ),
     ] {
         for preview in [true, false] {
-            let error = svc
-                .put_card("demo", payload.clone(), true, preview)
-                .unwrap_err();
+            let error = if payload.get("suggestions").is_some() {
+                svc.put_proposals(Some("demo"), payload.clone(), preview)
+            } else {
+                svc.put_card("demo", payload.clone(), true, preview)
+            }
+            .unwrap_err();
             assert_eq!(error.code, "invalid_card");
             assert!(error.message.contains(field), "{error}");
             assert_eq!(svc.card("demo").unwrap(), kept_card);
@@ -440,6 +460,7 @@ fn invalid_cards_are_refused_with_field_paths() {
                 ci: None,
                 parts: &json!(null),
                 owner: None,
+                status_at: None,
             },
             &old,
         )
@@ -478,24 +499,24 @@ fn portfolio_context_exposes_action_evidence_and_measurement_limits() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card(
-        "demo",
-        card_with(json!({
+    common::save_card(&svc, "demo", card_with(json!({
             "open_ends": [{"kind": "todo", "title": "Export fehlt", "detail": "Das Format ist noch offen.", "source": "TODO.md", "age_days": 2}],
             "waiting_on_you": [{"title": "Welches Format?", "source": "README.md", "options": [{"answer": "CSV", "effect": "Tabellen können die Daten lesen."}]}],
             "suggestions": [{"type": "next", "title": "Export umsetzen", "why": "Daten weiterverwenden.", "evidence": "src/export.rs", "done_when": "Die Beispieldatei lässt sich öffnen."}]
-        })),
-        false,
-        false,
-    )
+        })), false)
     .unwrap();
+    assert!(svc.card("demo").unwrap()["card"]["suggestions"][0].is_object());
     let stored_card = svc.card("demo").unwrap();
     let context = svc.portfolio_context(&[]).unwrap();
     let project = &context["projects"][0];
     assert_eq!(project["card"]["version"], stored_card["version"]);
-    for field in ["open_ends", "waiting_on_you", "suggestions"] {
+    for field in ["open_ends", "waiting_on_you"] {
         assert_eq!(project["card"][field], stored_card["card"][field]);
     }
+    assert!(
+        project["card"].get("suggestions").is_none(),
+        "proposals belong to the idea pass"
+    );
     assert_eq!(project["facts"]["ok"], true);
     assert!(project["facts"]["error"].is_null());
     assert_eq!(project["facts"]["collected_at"], svc.now());
@@ -508,15 +529,13 @@ fn portfolio_context_exposes_action_evidence_and_measurement_limits() {
     let context = svc.portfolio_context(&[]).unwrap();
     let summary = &context["projects"][0]["card"];
     assert_eq!(summary["detail"], "summary");
-    assert_eq!(summary["suggestions"][0]["title"], "Export umsetzen");
-    assert!(summary["suggestions"][0].get("evidence").is_none());
     assert_eq!(summary["waiting_on_you"][0]["title"], "Welches Format?");
     assert!(summary["waiting_on_you"][0].get("options").is_none());
     let detail = svc.portfolio_context(&["demo".to_owned()]).unwrap();
     assert_eq!(detail["projects"][0]["card"]["detail"], "full");
     assert_eq!(
-        detail["projects"][0]["card"]["suggestions"],
-        stored_card["card"]["suggestions"]
+        detail["projects"][0]["card"]["waiting_on_you"],
+        stored_card["card"]["waiting_on_you"]
     );
     assert_eq!(detail["context_token"], context["context_token"]);
     assert!(detail.get("previous_portfolio").is_none());
@@ -547,7 +566,7 @@ fn current_contexts_hide_legacy_estimates_without_rewriting_evidence_or_history(
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo", card(), false, false).unwrap();
+    common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     let mut legacy_card = svc.card("demo").unwrap()["card"].clone();
     legacy_card["reentry"]["effort"] = json!("half-day");
     legacy_card["suggestions"][0]["effort"] = json!("M");
@@ -583,31 +602,26 @@ fn current_contexts_hide_legacy_estimates_without_rewriting_evidence_or_history(
     assert!(card_context["previous_card"]["card"]["reentry"]
         .get("effort")
         .is_none());
-    assert!(card_context["previous_card"]["card"]["suggestions"][0]
-        .get("effort")
-        .is_none());
     assert_eq!(
         card_context["previous_card"]["card"]["preserved_extension"],
         legacy_card["preserved_extension"]
     );
-    assert_eq!(
-        card_context["previous_card"]["card"]["suggestions"][0]["evidence"],
-        "docs/effort.md"
-    );
-    assert!(card_context["feedback"][0]["item"].get("effort").is_none());
-    assert_eq!(card_context["feedback"][0]["note"], "Bitte behalten");
+    let ideas = svc.ideas_context().unwrap();
+    let suggestion = &ideas["projects"][0]["card"]["suggestions"][0];
+    assert!(suggestion.get("effort").is_none());
+    assert_eq!(suggestion["owner_reaction"]["note"], "Bitte behalten");
+    for field in ["synergies", "new_apps"] {
+        assert!(ideas["portfolio"][field][0].get("effort").is_none());
+    }
     let portfolio_context = svc.portfolio_context(&[]).unwrap();
     assert!(portfolio_context["projects"][0]["card"]["reentry"]
         .get("effort")
         .is_none());
     for field in ["focus", "synergies", "new_apps", "idea_checks"] {
-        let item = &portfolio_context["previous_portfolio"]["portfolio"][field][0];
-        assert!(item.get("effort").is_none());
-        assert_eq!(item["evidence"], "README.md");
+        assert!(portfolio_context["previous_portfolio"]["portfolio"]
+            .get(field)
+            .is_none());
     }
-    assert!(portfolio_context["feedback"][0]["item"]
-        .get("effort")
-        .is_none());
     assert_eq!(svc.card("demo").unwrap()["card"], legacy_card);
     assert_eq!(svc.portfolio().unwrap()["portfolio"], legacy_brief);
     assert_eq!(svc.store().card_history("demo").unwrap(), card_history);

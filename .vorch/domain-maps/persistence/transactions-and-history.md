@@ -20,9 +20,9 @@ Task assignment uses the partial `tasks_active_source` unique index for active s
 
 Project Facts saves also compare the stored Facts revision captured before collection. If another refresh saves first, the service remeasures against its latest cached inputs, with bounded retries. Identity changes reject the measurement separately. Tests: `tests/concurrency.rs::refresh_retries_when_another_refresh_changes_facts` and `::refresh_reports_sustained_facts_contention_without_overwriting_it`.
 
-## Explicit read acknowledgement
+## Read baseline
 
-`changes_snapshot` includes semantic GitHub item snapshots alongside current report inputs and reads them and the saved baseline consistently without creating a baseline. `acknowledge_changes` rechecks the viewed token and saves the supplied snapshot inside an immediate transaction. A write arriving after the window's snapshot must remain unread. This guard is independent of document context tokens and owner undo receipts. Tests: `tests/digest.rs::concurrent_writes_cannot_be_silently_included_in_read_acknowledgement` and `::report_and_event_markers_share_the_explicit_read_snapshot`.
+`changes_snapshot` includes semantic GitHub item snapshots alongside current report inputs and reads them and the saved baseline (`changes_read`) consistently without creating one. `visit_changes` runs in one immediate transaction: it stores the snapshot the visit showed as `changes_seen`; on the first visit of a new session it copies the previous `changes_seen` to `changes_read`, and without any baseline it sets `changes_read` to the current snapshot at the previous visit time. Tests: `tests/digest.rs::changes_since_the_previous_session_stay_new_until_the_next_session` and `::report_and_event_markers_share_the_session_baseline`.
 
 ## Durable observations and migrations
 

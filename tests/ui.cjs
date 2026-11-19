@@ -9,19 +9,19 @@ test('language defaults to English, switches all areas and formats, and preserve
   a.state.projects[0].card.headline = 'Deutscher Inhalt {0} <saved>';
   a.ui.draft('q1', 'Ungesendete Antwort'); a.ui.answer('q1');
   await a.ui.load(false);
-  assert.match(a.node('#view').innerHTML, /Good morning/);
+  assert.match(a.node('#view').innerHTML, /New since your last visit/);
   assert.match(a.ui.panelHtml(), /Window and new reports/);
   assert.equal(a.ui.num(1234.5), '1,234.5');
   assert.equal(a.ui.fmtDate('2026-10-07'), '10/07/2026');
   await a.ui.setPref('language', 'de');
   assert.equal(a.calls.at(-1).command, 'set_pref');
   assert.equal(a.calls.at(-1).args.value, 'de');
-  assert.match(a.node('#view').innerHTML, /Guten Morgen/);
+  assert.match(a.node('#view').innerHTML, /Neu seit deinem letzten Besuch/);
   assert.match(a.ui.panelHtml(), /Oberfläche und neue Berichte/);
   assert.equal(a.ui.num(1234.5), '1.234,5');
   assert.equal(a.ui.fmtDate('2026-10-07'), '07.10.2026');
   await a.ui.load(false);
-  assert.match(a.node('#view').innerHTML, /Guten Morgen/);
+  assert.match(a.node('#view').innerHTML, /Neu seit deinem letzten Besuch/);
   await a.ui.setPref('language', 'en');
   assert.match(a.ui.renderBoard(), /Your Projects/);
   a.ui.openProject('sample');
@@ -60,7 +60,7 @@ test('timestamps display on their local calendar day while authored dates stay l
 test('a failed language save restores the selected language and keeps the choice visible', async () => {
   const a = await app(command => { if (command === 'set_pref') throw new Error('Write failed'); }, 'Object.assign(ui, { setPref, panelHtml });');
   await a.ui.setPref('language', 'en');
-  assert.match(a.node('#view').innerHTML, /Guten Morgen/);
+  assert.match(a.node('#view').innerHTML, /Neu seit deinem letzten Besuch/);
   assert.match(a.node('#toast').innerHTML, /Einstellung nicht gespeichert/);
   assert.match(a.ui.panelHtml(), /value="de" selected/);
 });
@@ -95,7 +95,7 @@ test('preference choices save in order and remain visible across an older state 
   second.resolve({}); await de;
   oldRead.resolve(structuredClone(stale)); await lateRead;
   assert.equal(a.ui.language(), 'de');
-  assert.match(a.node('#view').innerHTML, /Guten Morgen/);
+  assert.match(a.node('#view').innerHTML, /Neu seit deinem letzten Besuch/);
 });
 
 test('a failed final preference save restores the last successful choice', async () => {
@@ -112,7 +112,7 @@ test('a failed final preference save restores the last successful choice', async
   first.resolve({}); await en;
   second.reject(new Error('Write failed')); await de;
   assert.equal(a.ui.language(), 'en');
-  assert.match(a.node('#view').innerHTML, /Good morning/);
+  assert.match(a.node('#view').innerHTML, /New since your last visit/);
   assert.match(a.node('#toast').innerHTML, /Setting was not saved/);
 });
 
@@ -193,7 +193,6 @@ test('state and refresh responses keep the newest accepted snapshot with its ver
     assert.match(a.node('#project-page').innerHTML, /Unsent answer/);
     assert.equal(a.document.activeElement, input);
     assert.equal(input.selectionStart, 3); assert.equal(input.selectionEnd, 7);
-    assert.equal(a.calls.filter(c => c.command === 'mark_changes_read').length, 0);
   }
 });
 
@@ -253,8 +252,6 @@ test('legacy effort estimates stay invisible while recommendations and task acti
   card.suggestions[0] = { ...card.suggestions[0], effort: 'M', evidence: 'Observed need', done_when: 'Suggestion delivered' };
   a.state.ideas = [{ id: 7, text: 'Parked idea', added_at: '2026-10-07' }];
   a.state.portfolio = {
-    focus: [{ id: 'f1', project: 'sample', title: 'Focus item', why: 'First priority', done_when: 'Focus delivered', effort: 'half-day' }],
-    patterns: [{ id: 'p1', projects: ['sample'], title: 'Pattern item', why: 'Shared issue', effort: 'hour' }],
     synergies: [{ id: 'y1', category: 'idea', projects: ['sample'], title: 'Synergy item', why: 'Shared solution', effort: 'day' }],
     new_apps: [{ id: 'n1', title: 'New app item', pitch: 'Useful app', effort: 'week' }],
     idea_checks: [{ idea: 7, verdict: 'fold_in', fits: ['sample'], why: 'Fits the existing project', effort: 'L' }],
@@ -268,14 +265,9 @@ test('legacy effort estimates stay invisible while recommendations and task acti
     await a.ui.load(false);
     const overview = a.node('#view').innerHTML;
     noEstimates(overview);
-    if (style === 'handover') {
-      assert.match(overview, /Focus item/);
-      assert.match(overview, /data-task="f1"/);
-      assert.match(overview, /data-focus-done="f1"/);
-    }
     if (style === 'board') {
-      for (const title of ['Pattern item', 'Synergy item']) assert.ok(overview.includes(title));
-      for (const id of ['p1', 'y1']) assert.ok(overview.includes(`data-task="${id}"`));
+      assert.ok(overview.includes('Synergy item'));
+      assert.ok(overview.includes('data-task="y1"'));
       assert.match(overview, /3 Entscheidungen/);
     }
     if (style === 'ideas') {
@@ -408,7 +400,6 @@ test('previously hidden sections remain reachable and expand without changing ot
   await a.ui.load(false);
   assert.match(a.node('#view').innerHTML, /id="mod-recent-body" hidden/);
   assert.equal(a.calls.filter(c => c.command === 'set_pref').length, 2);
-  assert.equal(a.calls.filter(c => c.command === 'mark_changes_read').length, 0);
 });
 
 test('a failed collapse restores the visible section and reports the unsaved preference', async () => {
@@ -899,23 +890,6 @@ test('routine Git stays neutral while acknowledging a collision reduces attentio
   await a.ui.load(false);
   assert.match(a.node('#project-page').innerHTML, /CI ist fehlgeschlagen/);
   assert.doesNotMatch(a.node('#project-page').innerHTML, /data-warning-open="ci_red"/);
-});
-
-test('read acknowledgement uses the displayed token and is never automatic', async () => {
-  const a = await app();
-  a.state.changes = { token: 'shown-snapshot', has_baseline: true, total: 1,
-    entries: [{ project: 'sample', kind: 'decision_applied', title: 'Your answer is applied', next_step: 'Ship' }] };
-  await a.ui.load(false);
-  assert.match(a.node('#view').innerHTML, /Antwort übernommen/);
-  assert.match(a.node('#view').innerHTML, /data-changes-read="shown-snapshot"/);
-  assert.equal(a.calls.filter(c => c.command === 'mark_changes_read').length, 0);
-  a.state.changes.token = 'newer-snapshot';
-  await a.ui.markChangesRead('shown-snapshot');
-  assert.equal(a.calls.find(c => c.command === 'mark_changes_read').args.token, 'shown-snapshot');
-  a.state.changes = { token: 'empty', has_baseline: true, since: '2026-10-07T10:00:00Z', entries: [], total: 0 };
-  await a.ui.load(false);
-  assert.match(a.node('#view').innerHTML, /digest-empty faint.*07\.10\.2026/);
-  assert.doesNotMatch(a.node('#view').innerHTML, /data-mod="changes"/);
 });
 
 test('report checks stay compact, concrete and distinct from Git freshness in every layout', async () => {
