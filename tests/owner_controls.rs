@@ -206,7 +206,7 @@ fn warning_acknowledgments_require_a_reason_and_can_be_withdrawn() {
 }
 
 fn suggestion(svc: &VWatch) -> String {
-    svc.put_card("demo", card(), false, false).unwrap()["items"][0]["id"]
+    common::save_card(svc, "demo", common::card_suggesting(), false).unwrap()["items"][0]["id"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -230,7 +230,8 @@ fn snooze_has_a_calendar_deadline_that_note_edits_do_not_reset() {
         "2026-10-14"
     );
     assert_eq!(
-        svc.context("demo").unwrap()["feedback"][0]["snoozed_until"],
+        svc.ideas_context().unwrap()["projects"][0]["card"]["suggestions"][0]["owner_reaction"]
+            ["snoozed_until"],
         "2026-10-14"
     );
     clock.advance(Duration::days(3));

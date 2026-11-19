@@ -125,6 +125,9 @@ pub struct StoredCard {
     /// Counts this project's cards: its first card is version 1.
     pub version: i64,
     pub created_at: String,
+    /// When the status fields were last reviewed against evidence: the creation time of
+    /// a status write, inherited by proposals-only writes and restores.
+    pub status_at: String,
     pub fingerprint: String,
     pub head: Option<String>,
     /// The CI state (`green` or `red`) the card was written against, if it was known.
@@ -137,6 +140,8 @@ pub struct StoredCard {
 }
 /// What a new card was written against.
 pub struct CardBasis<'a> {
+    /// The status review this version builds on; `None` for a new status review.
+    pub status_at: Option<&'a str>,
     pub fingerprint: &'a str,
     pub head: Option<&'a str>,
     pub ci: Option<&'a str>,
@@ -169,6 +174,8 @@ pub struct DocumentRows {
 pub struct StoredPortfolio {
     pub version: i64,
     pub created_at: String,
+    /// When the brief's status part was last reviewed; a proposals-only write keeps it.
+    pub status_at: String,
     pub data: Value,
     /// Project state and brief-relevant card content read by this brief.
     pub basis: Option<Value>,
@@ -279,6 +286,9 @@ impl Store {
             ("facts", "revision", "INTEGER NOT NULL DEFAULT 0"),
             ("ideas", "removed_at", "TEXT"),
             ("ideas", "revision", "INTEGER NOT NULL DEFAULT 1"),
+            // A proposals-only write or a restore keeps the status review it builds on.
+            ("cards", "status_at", "TEXT"),
+            ("portfolio", "status_at", "TEXT"),
             (
                 "projects",
                 "identity_revision",

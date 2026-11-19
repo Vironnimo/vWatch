@@ -424,12 +424,6 @@ impl VWatch {
         }}))
     }
 
-    /// Changes remain unread until the owner explicitly acknowledges the exact
-    /// snapshot they saw, including across window refreshes and restarts.
-    fn changes_digest(&self) -> Result<Value> {
-        self.reading_state().map(|(changes, _)| changes)
-    }
-
     fn reading_state(&self) -> Result<(Value, Map<String, Value>)> {
         let state = self.store.changes_snapshot()?;
         let current_snapshot = &state.current;
@@ -558,27 +552,11 @@ impl VWatch {
         Ok((
             json!({
                 "since": state.baseline.as_ref().map(|b| b["at"].clone()),
-                "token": state.token, "total": entries.len(), "entries": entries,
+                "total": entries.len(), "entries": entries,
                 "has_baseline": state.baseline.is_some(),
             }),
             projects,
         ))
-    }
-
-    pub fn mark_changes_read(&self, token: &str) -> Result<Value> {
-        let state = self.store.changes_snapshot()?;
-        if state.token != token
-            || !self
-                .store
-                .acknowledge_changes(token, &state.current, &self.now())?
-        {
-            return Err(VWatchError::new(
-                "stale_changes",
-                "New changes arrived while you were reading.",
-            )
-            .hint("Refresh the overview, read the new changes, then mark them as read."));
-        }
-        Ok(json!({"ok": true, "changes": self.changes_digest()?}))
     }
 
     /// Changes whenever another connection, such as an agent's CLI call, commits a
@@ -594,8 +572,9 @@ impl VWatch {
         Ok((self.state(visit)?, version))
     }
 
-    /// Everything the window renders. Visits record re-entry context; only an
-    /// explicit read acknowledgement changes unread report and event markers.
+    /// Everything the window renders. A visit records what it showed; the first visit
+    /// of a new session (an hour after the last one) moves the read baseline to the
+    /// previous session's last view.
     pub fn state(&self, visit: bool) -> Result<Value> {
         let now = (self.clock)();
         let last = self.store.pref("last_visit")?.filter(|v| v.is_string());
@@ -612,11 +591,11 @@ impl VWatch {
                 previous = last.clone().unwrap_or(Value::Null);
                 self.store.set_pref("previous_visit", &previous)?;
             }
-            self.store.set_pref("last_visit", &json!(stamp(now)))?;
+            let at = stamp(now);
+            self.store.set_pref("last_visit", &json!(at))?;
+            self.store
+                .visit_changes(&at, long_ago, previous.as_str().unwrap_or(&at))?;
         }
-        // Capture the acknowledgement token before loading displayed cards. A
-        // concurrent later write must invalidate this token, never be silently
-        // acknowledged as though it had already been shown in the window.
         let (changes, reading) = self.reading_state()?;
         let mut projects = Vec::new();
         let reactions = self.store.feedback()?;
@@ -879,7 +858,7 @@ impl VWatch {
             "previous_visit": previous,
             "changes": changes,
             "projects": projects,
-            "portfolio": portfolio.as_ref().map(|p| p.data.clone()),
+            "portfolio": portfolio.as_ref().map(|p| Kind::Portfolio.without_retired(&p.data)),
             "portfolio_updated_at": portfolio.as_ref().map(|p| &p.created_at),
             "new_app_first_seen": new_app_first_seen,
             "synergy_first_seen": synergy_first_seen,

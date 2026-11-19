@@ -16,7 +16,7 @@ The agent-authored interpretation and re-entry material for one Project (applica
 
 ## Portfolio brief
 
-The cross-project interpretation that helps the owner choose focus and consider patterns or proposals (application). It does not replace individual Cards or measured Facts.
+The cross-project interpretation: greeting, attention note, parking verdicts, week review and the cross-project Proposals (application). It does not replace individual Cards or measured Facts.
 
 ## Due
 
@@ -28,7 +28,7 @@ An opaque guard tying a document write to the context the agent read (persistenc
 
 ## Run
 
-A recorded vWatch observation cycle covering project review and portfolio synthesis (application). It is not the shell process or the coding agent's chat.
+A recorded vWatch observation cycle: a status pass over due Cards and the portfolio brief, then an idea pass for Proposals (application). It is not the shell process or the coding agent's chat.
 
 ## Task
 
@@ -40,7 +40,7 @@ A recoverable CLI operation continuing beyond the console's wait budget (agent-i
 
 ## Proposal
 
-A retained suggestion from project or portfolio interpretation, classified as an idea or a recommendation (application). A rating expresses taste; it does not assign implementation.
+A retained suggestion, synergy, new app idea or own-idea assessment written by the idea pass, classified as an idea or a recommendation (application -> documents-and-runs). A rating expresses taste; it does not assign implementation.
 
 ## Own idea
 
@@ -50,9 +50,9 @@ An idea recorded by the owner for later agent assessment (application). It is di
 
 The owner's rating, reply, note or completion decision attached to a stable item (application). It is instruction to the interpreting agent, not disposable report content.
 
-## Read acknowledgement
+## Read baseline
 
-The owner's explicit acceptance of the displayed report snapshot as read (application). A visit, reload or Facts refresh does not acknowledge anything.
+The report snapshot from the owner's previous window session against which "new" and unread are judged (application -> owner-state). Only a recorded visit moves it; a reload, Facts refresh or plain CLI read does not.
 
 ## Undo
 

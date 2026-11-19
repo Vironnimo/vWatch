@@ -14,14 +14,16 @@ fn owner_reactions_reach_agents_with_what_they_were_about() {
         None,
     )
     .unwrap();
-    let saved = svc
-        .put_card(
-            "demo",
-            card_with(json!({"waiting_on_you": [{"title": "Soll die App offline laufen?"}]})),
-            false,
-            false,
-        )
-        .unwrap();
+    let saved = common::save_card(
+        &svc,
+        "demo",
+        card_with(json!({
+            "waiting_on_you": [{"title": "Soll die App offline laufen?"}],
+            "suggestions": common::card_suggesting()["suggestions"],
+        })),
+        false,
+    )
+    .unwrap();
     let id_of = |kind: &str| {
         saved["items"]
             .as_array()
@@ -38,21 +40,18 @@ fn owner_reactions_reach_agents_with_what_they_were_about() {
     // a rating keeps what it was about and why, after the agent dropped the item, and reaches every project
     svc.set_feedback(&sid, Some("down"), Some("Keine UI-Spielereien"))
         .unwrap();
-    svc.put_card("demo", card_with(json!({"suggestions": [], "waiting_on_you": [{"id": qid, "title": "Soll die App offline laufen?"}]})), false, false).unwrap();
-    let ctx = svc.context("other").unwrap();
-    let rating = &ctx["feedback"][0];
+    common::save_card(&svc, "demo", card_with(json!({"suggestions": [], "waiting_on_you": [{"id": qid, "title": "Soll die App offline laufen?"}]})), false).unwrap();
+    let ideas = svc.ideas_context().unwrap();
     assert_eq!(
-        rating["item"],
-        json!({"kind": "suggestion", "category": "idea", "type": "feature", "title": "Dark Mode", "why": "Weil nachts.", "evidence": "", "done_when": ""})
+        ideas["ratings"][0],
+        json!({"item_id": sid, "project": "demo", "kind": "suggestion", "title": "Dark Mode", "why": "Weil nachts.", "value": "down", "note": "Keine UI-Spielereien", "at": ideas["ratings"][0]["at"]})
     );
     assert_eq!(
-        (rating["project"].as_str(), rating["note"].as_str()),
-        (Some("demo"), Some("Keine UI-Spielereien"))
-    );
-    assert_eq!(
-        ctx["feedback_summary"],
+        ideas["rating_summary"],
         json!([{"kind": "suggestion", "type": "feature", "up": 0, "later": 0, "down": 1}])
     );
+    // the status review sees only its own project's replies, not taste
+    assert_eq!(svc.context("other").unwrap()["feedback"], json!([]));
     // questions take answers, which make the card due and reach only their own project
     assert_eq!(
         svc.set_feedback(&qid, Some("up"), None).unwrap_err().code,
@@ -89,13 +88,7 @@ fn owner_reactions_reach_agents_with_what_they_were_about() {
             .unwrap()["note"],
         "Ja, unterwegs ohne Netz"
     );
-    assert_eq!(
-        svc.context("other").unwrap()["feedback"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(svc.context("other").unwrap()["feedback"], json!([]));
     // An unchanged reply stays handled; withdrawing or editing it needs a new card.
     svc.put_card("demo", json!({}), true, false).unwrap();
     svc.set_feedback(&qid, Some("answered"), Some("Ja, unterwegs ohne Netz"))
@@ -113,19 +106,19 @@ fn owner_reactions_reach_agents_with_what_they_were_about() {
         svc.due(14, false).unwrap()["projects"][0]["reason"],
         "answered"
     );
-    // a focus item can be marked done for the next brief
-    let brief = json!({"greeting": "Moin", "focus": [{"project": "demo", "title": "Offline klären", "why": "Beantwortet."}]});
-    let fid = svc.put_portfolio(brief, false, false).unwrap()["items"][0]["id"]
+    // a rated verdict reaches the next brief
+    let brief = json!({"greeting": "Moin", "park_or_revive": [{"project": "demo", "verdict": "finish", "why": "Beantwortet."}]});
+    let vid = svc.put_portfolio(brief, false, false).unwrap()["items"][0]["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    svc.set_feedback(&fid, Some("done"), None).unwrap();
+    svc.set_feedback(&vid, Some("up"), None).unwrap();
     let pctx = svc.portfolio_context(&[]).unwrap();
     assert!(pctx["feedback"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|f| f["id"] == fid && f["item"]["kind"] == "focus" && f["project"] == "demo"));
+        .any(|f| f["id"] == vid && f["item"]["kind"] == "verdict" && f["project"] == "demo"));
     // cards written before questions had ids get them when vWatch opens
     let stored = svc.store().latest_card("other").unwrap().unwrap();
     let basis = vwatch::store::CardBasis {
@@ -134,6 +127,7 @@ fn owner_reactions_reach_agents_with_what_they_were_about() {
         ci: None,
         parts: &json!(null),
         owner: None,
+        status_at: None,
     };
     svc.store()
         .add_card(

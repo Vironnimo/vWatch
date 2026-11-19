@@ -86,7 +86,7 @@ impl VWatch {
     }
 
     fn agent_run_instruction(id: i64) -> String {
-        format!("Use the vWatch Skill to review due or failed projects read-only and consider useful improvements before each card save. Then read `vwatch portfolio context` and synthesize opportunities across all projects, including unchanged ones. Save due or changed documents with their context tokens; after repairing a recorded failure, save that document even if unchanged. Record unresolved failures with `vwatch runs fail {id}` and --error; add --project for a project failure. Finish with `vwatch runs finish {id}`. Report newly saved ideas separately from retained ones, or a considered direction and its exclusion reason. Run state complete confirms current reports and readable facts, not that reflection occurred.")
+        format!("Follow the vWatch Skill's daily-run recipe. Status pass: review due or failed projects read-only and save their cards, then read `vwatch portfolio context` and save the brief when it is due or your synthesis changes it; status saves carry no proposals. After repairing a recorded failure, save that document even if unchanged. Idea pass: read `vwatch ideas context` and save new or revised proposals with `vwatch ideas put`, the brief's first; finding no proposal worth saving is a valid outcome. Record unresolved failures with `vwatch runs fail {id}` and --error; add --project for a project failure. Finish with `vwatch runs finish {id}`, also when the idea pass saved nothing. Report newly saved ideas separately from retained ones. Run state complete confirms current reports and readable facts, not the idea pass.")
     }
 
     fn require_agent_run(&self, id: i64) -> Result<crate::store::StoredAgentRun> {
@@ -283,20 +283,9 @@ impl VWatch {
                 .into_iter()
                 .flatten()
                 .find(|entry| entry["id"] == id)
-                // a rotation that moved on after midnight does not extend a started run
-                .filter(|entry| {
-                    entry["reason"] != "idea_review" || initial["reason"] == "idea_review"
-                })
             {
                 item["status"] = json!("pending");
                 item["reason"] = reason["reason"].clone();
-            } else if initial["reason"] == "idea_review"
-                && version <= initial["initial_version"].as_i64().unwrap_or(0)
-            {
-                // The review selected when this run started remains due even
-                // after the calendar rotates to a different set of projects.
-                item["status"] = json!("pending");
-                item["reason"] = json!("idea_review");
             }
             if let Some(failure) = run
                 .failures
@@ -329,8 +318,8 @@ impl VWatch {
             "reason": due["portfolio"]["reason"], "error": null,
         });
         if portfolio["reason"] == "cards_will_change" && pending == 0 && failed == 0 {
-            // An otherwise current brief must not wait for reviews selected
-            // only by tomorrow's rotation, which this run deliberately skips.
+            // An otherwise current brief must not wait for cards that became due
+            // only after this run started, which the run deliberately skips.
             portfolio["status"] = json!("current");
             portfolio["reason"] = Value::Null;
         }

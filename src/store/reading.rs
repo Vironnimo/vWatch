@@ -4,7 +4,6 @@ use super::*;
 pub(crate) struct ChangesSnapshot {
     pub current: Value,
     pub baseline: Option<Value>,
-    pub token: String,
 }
 
 fn changes_source(db: &Connection) -> Result<Value> {
@@ -43,19 +42,13 @@ fn changes_source(db: &Connection) -> Result<Value> {
     Ok(serde_json::json!({"projects": projects, "feedback": feedback}))
 }
 
-fn changes_token(snapshot: &Value) -> String {
-    use sha1::{Digest, Sha1};
-    format!("{:x}", Sha1::digest(snapshot.to_string().as_bytes()))
-}
-
 impl Store {
-    /// Reading or visiting never creates or moves the explicit read baseline.
+    /// The current digest inputs and the read baseline they are compared with.
     pub(crate) fn changes_snapshot(&self) -> Result<ChangesSnapshot> {
         self.with(|db| {
             let transaction =
                 rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Deferred)?;
             let current = changes_source(&transaction)?;
-            let token = changes_token(&current);
             let baseline = transaction
                 .query_row(
                     "SELECT value FROM prefs WHERE key = 'changes_read'",
@@ -65,37 +58,46 @@ impl Store {
                 .optional()?
                 .map(json);
             transaction.commit()?;
-            Ok(ChangesSnapshot {
-                current,
-                baseline,
-                token,
-            })
+            Ok(ChangesSnapshot { current, baseline })
         })
     }
 
-    /// The comparison and acknowledgement share a write transaction, so another
-    /// process cannot sneak an unread card into the acknowledged baseline.
-    pub(crate) fn acknowledge_changes(
-        &self,
-        token: &str,
-        snapshot: &Value,
-        at: &str,
-    ) -> Result<bool> {
+    /// Records what a visit showed (`changes_seen`). A visit that starts a new session
+    /// first makes the previous session's last view the read baseline (`changes_read`),
+    /// so "new" means new since the owner last looked. Without an earlier view, the
+    /// baseline is the current state dated `since`, the previous visit.
+    pub(crate) fn visit_changes(&self, at: &str, new_session: bool, since: &str) -> Result<()> {
         self.with(|db| {
             let transaction =
                 rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)?;
             let current = changes_source(&transaction)?;
-            if changes_token(&current) != token {
-                return Ok(false);
+            let pref = |key: &str| -> Result<Option<String>> {
+                transaction
+                    .query_row("SELECT value FROM prefs WHERE key = ?1", [key], |row| row.get(0))
+                    .optional()
+            };
+            let set = |key: &str, value: &str| -> Result<()> {
+                transaction
+                    .execute(
+                        "INSERT INTO prefs(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        [key, value],
+                    )
+                    .map(drop)
+            };
+            match pref("changes_seen")? {
+                Some(seen) if new_session => set("changes_read", &seen)?,
+                Some(_) => {}
+                None => set(
+                    "changes_read",
+                    &serde_json::json!({"at": since, "snapshot": current}).to_string(),
+                )?,
             }
-            let baseline = serde_json::json!({"at": at, "snapshot": snapshot});
-            transaction.execute(
-                "INSERT INTO prefs(key, value) VALUES('changes_read', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [baseline.to_string()],
+            set(
+                "changes_seen",
+                &serde_json::json!({"at": at, "snapshot": current}).to_string(),
             )?;
             transaction.commit()?;
-            Ok(true)
+            Ok(())
         })
     }
 }

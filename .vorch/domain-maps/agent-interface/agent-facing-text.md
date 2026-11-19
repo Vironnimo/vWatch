@@ -28,7 +28,7 @@ Source: `skill/vwatch/SKILL.md`. General rationale: `docs/agent-interface.md` ->
 | `A successful result needs no verification read.` | The receipt already supplies outcome and warnings; routine extra reads add calls without resolving uncertainty. |
 | `On` `version_conflict`, run the corresponding context command again | A fresh token alone does not reconcile later owner instructions or another agent's work; rerun the context read before reconciling the payload. |
 | `Pages from an earlier` `output` `snapshot still contain the old context.` | Paging replays saved output (`src/cli_paging.rs`); continuing an earlier snapshot cannot recover from a stale Context Token. |
-| `A daily run authorizes fact refreshes, card and brief writes` | Distinguish interpretation/run tracking from owner decisions. |
+| `A daily run authorizes fact refreshes, card, brief and proposal writes` | Distinguish interpretation/run tracking from owner decisions. |
 | `Change watched projects, goals, status, ideas, ratings, answers, warning acknowledgements, settings and task assignments when the user requests that change.` | Prevent an observation run from inventing ratings, assignments or project intent. |
 | `To rename or reconnect a project, update the existing record` | Preserve stable identity, cards, reactions, tasks and history. |
 | `During a daily run, repositories and their installed applications are read-only.` | Observation must not execute the work it discovers. |
@@ -39,16 +39,18 @@ Source: `skill/vwatch/SKILL.md`. General rationale: `docs/agent-interface.md` ->
 | `A current user instruction takes precedence` | Avoid applying an old workflow or recorded preference against the current request. |
 | `Describe the action, reason and observable result without estimating duration or effort` | The owner's decisions use concrete completion criteria rather than agent guesses; see Output and error contracts. |
 | `If no project needs review, continue to step 4` | Current reports do not eliminate cross-project reflection; see the dated 2026-10-08 reflection follow-up. |
-| `Evaluate two separate questions` | Product opportunities and work already needed have separate selection outcomes; see the dated 2026-10-17 categories follow-up. |
 | `A supplied list or nested object replaces that entire field.` | Prevent incremental writes from unintentionally dropping sibling entries. |
 | `Never invent an ID.` | Preserve owner reactions and assignments attached to retained items; the 2026-10-20 follow-up documents an invented ID previously accepted silently. |
 | `Done when the save succeeds with no unfilled fields` | A successful write can still leave schema growth unresolved and the card due. |
 | `After every project card save in step 3 has completed, including all parallel workers` | The owner reported Nabu fetching portfolio context alongside project contexts and then hitting `version_conflict` after three Card saves; state the dependency before the context command. |
 | `Saving a new version of any card included in the portfolio invalidates an earlier portfolio token, even for an empty merge` | `src/store/documents.rs::context_token` includes current Card identity/content, so unchanged wording saved as a new version also invalidates that token; explain why prefetching is wasted work. |
-| `For a new project-specific idea, read that project's context` | Write to the owning card and refresh portfolio context after that change instead of saving against an obsolete token. |
 | `A current, unchanged brief needs no write unless repairing a recorded failure` | Repaired failures need an explicit saved review while ordinary unchanged synthesis needs no extra version. |
 | `complete` confirms current reports and readable facts, not the reflection | Separate machine-verifiable freshness from the agent's actual synthesis work. |
-| `A bare "card current" is not a complete handoff` | A coordinator needs a worker's reflection and selection outcome before synthesis. |
+| `Card writes carry no` `suggestions` | A status save that changes proposals is rejected; the split keeps status reviews from mixing upkeep into proposals (owner request 2026-11-19). |
+| `Run the idea pass after every status save.` | Each project save changes `portfolio_token`, and ideas build on the current status. |
+| `Saving no proposal is valid.` | The owner wants fewer, better ideas; a quota produces filler. |
+| `When you can start a worker, give step 5 to one fresh worker` | The owner observed that agents carry too much context into ideation; the idea context is lean by design. |
+| `Finish after the idea pass, also when it saved nothing.` | A run that ends after the status pass leaves the idea pass undone while reporting complete. |
 | `Use the task ID from the assignment or the user's request` | Avoid discovering an already known task; extra reads were observed in the dated 2026-10-10 interface review. |
 | `When the user supplies a result to record, preserve that result and evidence` | Recording a supplied report does not authorize implementing it again or verifying claims the user supplied. |
 | `Preserve supplied line breaks.` | The dated 2026-10-10 review records a failed report trial whose newlines were flattened. |
@@ -66,7 +68,7 @@ Source: `skill/vwatch/SKILL.md`. General rationale: `docs/agent-interface.md` ->
 
 ## Field and CLI references
 
-Sources: `skill/vwatch/references/card-guide.md`, `skill/vwatch/references/portfolio-guide.md`, `skill/vwatch/references/practice-review.md` and `skill/vwatch/references/cli.md`. The table identifies the source where an excerpt is not unique. Field definitions remain in their guides and the schema; this is not a second field catalogue.
+Sources: `skill/vwatch/references/card-guide.md`, `skill/vwatch/references/portfolio-guide.md`, `skill/vwatch/references/idea-guide.md`, `skill/vwatch/references/practice-review.md` and `skill/vwatch/references/cli.md`. The table identifies the source where an excerpt is not unique. Field definitions remain in their guides and the schema; this is not a second field catalogue.
 
 | Text | Reason |
 |---|---|
@@ -75,20 +77,18 @@ Sources: `skill/vwatch/references/card-guide.md`, `skill/vwatch/references/portf
 | CLI reference: `projects status` `changes only the owner's note` / `Status-only changes preserve the current note.` | Keep independent owner edits from overwriting concurrent status or note writes. |
 | CLI reference: `Failed remote, branch, worktree or overnight Git reads` / `Their missing values are unknown` | Failed measurements cannot support claims of no overnight activity or no branches/remotes. |
 | CLI reference: `An identical failure report is a replay only for the same current Card or brief version.` / `After a new document version` | The same failure after a rewrite is still failed; a repeated report against the same version remains idempotent. |
-| Portfolio guide: `With` `--merge` `omitting` `idea_checks` `retains the revisions assessed by the previous brief.` / `An inherited assessment of an edited owner idea stays unchecked` | Preserve assessment provenance and explain how an explicitly reviewed list clears the owner-idea Due reason. |
 | Card guide: `A failed facts measurement does not mean a clean repository.` | Missing evidence cannot establish a favorable measured state. |
 | Card guide: `Distinguish committed, tested, installed and actually used` | Each claim needs different evidence; a repository snapshot establishes none of the others automatically. |
 | Card guide: `Installed is not used; no trace is a finding too.` | Usage research must report missing traces honestly instead of treating installation as adoption. |
 | Card guide: `Repository hygiene (commit, push, remove worktrees or branches, delete build output, repair CI) belongs in` | Keep the obvious repair with its open end instead of filling idea slots with duplicate upkeep. |
 | Card guide: `An ID that no saved version of this card has is saved as a new item with a warning.` | Describe actual recovery semantics without implying invented IDs preserve identity. |
-| Card guide: `Inspect just enough relevant code or documentation to check that it is not already implemented.` | Ideas need evidence of a missing benefit, not a requirement that their solution already appear in a plan. |
+| Idea guide: `For a promising candidate, read just enough of the project's repository to confirm it is not already implemented` | Ideas need evidence of a missing benefit, not a requirement that their solution already appear in a plan. |
 | Card guide: `Use commands taken from the project's files` | A copied handbook command must be grounded in that project's real interface. |
-| Portfolio guide: `Opening alone does not prove it was read.` | Visits cannot silently acknowledge the owner's unread baseline. |
 | Portfolio guide: `Finish all pending card saves, including parallel workers, before running` | The guide's standalone context recipe shares the daily-run ordering; reading a token before the Card saves creates an avoidable conflict. |
 | Portfolio guide: `If you save another card included in the portfolio, fetch and read fresh portfolio context before saving the brief.` | A project-specific idea saved during synthesis changes its inputs and invalidates the earlier token; see `docs/agent-interface.md` -> Call sequences. |
 | Portfolio guide: `Check every number, date and state against` | Summarized cards can be outdated or missing valid measurements. |
 | Portfolio guide: `Do this in every daily run, even when no report is due.` | A freshness check alone cannot perform synthesis. |
-| Portfolio guide: `A missing integration, shared format or identifier is design work` | Do not reject a useful opportunity merely because its implementation remains unresolved; see the dated 2026-10-08 reflection follow-up. |
+| Idea guide: `A missing integration or shared format is design work, not evidence against an idea` | Do not reject a useful opportunity merely because its implementation remains unresolved; see the dated 2026-10-08 reflection follow-up. |
 | Portfolio guide: `A retained review describes its historical week, not today's remaining work.` | Prevent a weekly recap from using current state as evidence of a past period. |
 | CLI reference: `The final page restores any workflow continuation from the original result.` | Agents must distinguish saved-output traversal from the next operation after reading. |
 | CLI reference: `JSON change entries include a` `target` `locator for their Card source.` | Explain the additive digest source metadata without implying an acknowledgement or a CLI focus operation; `tests/digest.rs` verifies locators alongside unchanged reading semantics. |
@@ -106,9 +106,15 @@ Sources: `skill/vwatch/references/card-guide.md`, `skill/vwatch/references/portf
 | Practice review: `Call something a pattern only with at least 3 occurrences or 2 projects.` | vWatch's own records can be thin (2 tasks and 5 reactions on 2026-10-24); prevents generalizing from single events. |
 | Practice review: `Commits and lines measure activity, not time spent or quality` | vWatch does not see agent sessions or working hours; prevents judging the owner from commit counts. |
 | Practice review: `a card holds at most 4 of each category` | Card validation rejects a fifth suggestion per category (`src/cards.rs`); the owner decides which retained one a new finding replaces. |
-| Practice review: `holds every current suggestion as` | A supplied list replaces the whole field; omitted IDs would drop retained proposals. |
+| Practice review: `holds every current suggestion of that project as` | A supplied list replaces the whole field; omitted IDs would drop retained proposals. |
 | CLI reference: `Omitting a field and sending null differ` | Keep default/merge semantics separate from explicit nullable values. |
 | CLI reference: `Restored evidence stays historical, so the document can remain due.` | Restoring wording does not establish a fresh review. |
+| Idea guide: `They want ideas that change what they can do, not reminders of upkeep.` | Owner request 2026-11-19: push, release and similar upkeep proposals are boring; cool feature ideas are wanted. |
+| Idea guide: `Upkeep is never a proposal:` | The status review already records upkeep as open ends and next steps; as proposals it crowds out ideas. |
+| Idea guide: `Every proposal costs the user's attention: save one only when you would tell the user about it unasked.` | A concrete bar for selection instead of a quota. |
+| Idea guide: `Read them before looking for candidates:` | Taste comes from ratings across projects (owner decision 2026-11-19). |
+| Idea guide: `Keep a` `later` `proposal unchanged until its` `snoozed_until` `date.` | A snoozed proposal returns on its date; rewording it earlier shows it as new again. |
+| Idea guide: `Save the brief's proposals first, because each project save changes` `portfolio_token` | Avoid a predictable `version_conflict` on the brief save. |
 | CLI reference: `A missing measurement is unknown, not zero.` | Avoid fabricated activity or size baselines. |
 | CLI reference and readable Facts: `Incomplete line or space measurements are unknown, not zero.` | Prevent a partial scan from becoming an exact zero-work or zero-space claim. |
 | Readable Facts: `Complete directory sizes remain usable even when the overall space measurement is incomplete.` | Preserve verified sibling evidence without presenting its sum as the repository total. |
@@ -130,7 +136,7 @@ Sources: `src/cli.rs` (console delivery), `src/cli/parser.rs` (help), `src/cli/d
 | `cli/parser.rs` help: `Use --json when a program parses the output.` | Preserve text for people/agents and complete structured output for programs. |
 | `cli/parser.rs` help: `Exit codes: 0 success, 1 failed or incomplete, 2 invalid call.` | A nonzero result distinguishes invalid invocation from failed or unfinished work without hiding partial effects. |
 | `cli/parser.rs` help: `Owner reaction: up (good), later, down (rejected), answered or done.` | Explain canonical reaction values using English help, independently of UI labels. |
-| `cli/parser.rs` help: `Initial view: handover (Today), board (Projects)` | Map parser values to default-language view labels without changing stored values. |
+| `cli/parser.rs` help: `Initial view: handover (Discover), board (Projects)` | Map parser values to default-language view labels without changing stored values. |
 | `cli/parser.rs` help: `Window and new report language: en (English) or de (German).` | Name scope, accepted values, omit behavior and the independent English CLI. |
 | `cli/dispatch.rs`: `Pass --language en or de, --style handover` | Recover an empty settings edit with available supported options rather than a preliminary help call. |
 | `system::io_message`: English error kind and `(OS error {code})` | Localized Windows Display text cannot fulfill the English CLI contract; retain the numeric diagnostic for investigation. Job start/recovery and folder failures preserve their existing effect statements. |
@@ -140,7 +146,10 @@ Sources: `src/cli.rs` (console delivery), `src/cli/parser.rs` (help), `src/cli/d
 | `cli_output/documents.rs`: `Required fields are marked.` | Schema output identifies what a first valid document needs without guessing from examples. |
 | `cli_output/operations.rs`: `Note: this run does not confirm a complete daily update.` | Partial/failing run state must not be presented as completed work. |
 | `cli_output/operations.rs`: `Warning acknowledgement saved; measured facts remain visible.` | A deliberate warning decision does not remove the underlying measurement. |
-| `cli_output/operations.rs`: `Changes since the explicitly acknowledged snapshot.` | Define the digest against explicit reading, not an ordinary visit or refresh. |
+| `cli_output/operations.rs`: `Changes since the user's previous session in the window.` | Define the digest against the session baseline, not every visit or refresh. |
+| `documents.rs`: `belong to the idea pass.` / `The idea pass saves proposals with` `vwatch ideas put {target}` | A status write with changed proposals names the owning command instead of failing opaquely. |
+| `documents.rs`: `belong to the status review.` / `Status fields are saved with` | The reverse split error names the status command. |
+| `documents.rs`: `There is no {name} to add proposals to yet. Nothing was saved.` | Proposals need a status document first; the hint names its save command. |
 | `cli_output.rs` label: `Saved note` | Distinguish stored owner content from protocol-generated notices. |
 | `cli_jobs.rs`: `This call did not start project work.` | Preparation failures can say no work began; this cannot be reused for uncertain worker failures. |
 | `cli_jobs.rs`: `Its outcome is unknown; changes may have happened.` | Lost or unreadable worker state does not establish rollback. |
@@ -182,11 +191,14 @@ Sources: `src/cards.rs` validation/schema output; `src/service.rs` storage error
 | `service/projects.rs`: `Facts for` `kept changing during refresh. The outdated measurements were discarded.` / `Retry the facts refresh after concurrent refreshes finish.` | Repeated concurrent Facts writes invalidate the collected input. The message identifies the affected Project and a safe retry without implying earlier project refreshes were undone. |
 | `service/tasks.rs`: `Use done with a result and evidence; completion still needs the owner's confirmation.` | Separate agent reporting from owner completion. |
 | `service/tasks.rs`: `Reload the task and read its latest result before confirming, reopening or cancelling it.` | A stale revision must not authorize a decision on a different report. |
-| `run_instruction`: `Use the vWatch Skill to review due or failed projects read-only and consider useful improvements before each card save.` | Repair prompts retain project reflection instead of reducing recovery to freshness bookkeeping. |
-| `run_instruction`: `Then read` `vwatch portfolio context` `and synthesize opportunities across all projects, including unchanged ones.` | Cross-project synthesis follows all project reviews, including current projects. |
-| `run_instruction`: `Save due or changed documents with their context tokens; after repairing a recorded failure, save that document even if unchanged.` | Saving records recovery of a failed review without requiring fabricated content edits. |
-| `run_instruction`: `Report newly saved ideas separately from retained ones, or a considered direction and its exclusion reason.` | A run report must reveal the selection outcome instead of presenting retained ideas as new. |
-| `run_instruction`: `Run state complete confirms current reports and readable facts, not that reflection occurred.` | Machine status cannot prove the agent performed reasoning. |
+| `run_instruction`: `Status pass: review due or failed projects read-only and save their cards, then read` `vwatch portfolio context` | Status work comes first and stays separate from ideation; the brief follows all card saves. |
+| `run_instruction`: `status saves carry no proposals.` | Card and brief writes reject changed proposal lists. |
+| `run_instruction`: `After repairing a recorded failure, save that document even if unchanged.` | Saving records recovery of a failed review without requiring fabricated content edits. |
+| `run_instruction`: `Idea pass: read` `vwatch ideas context` `and save new or revised proposals with` `vwatch ideas put`, `the brief's first;` | Each project save changes the portfolio token; the brief save first avoids a conflict. |
+| `run_instruction`: `finding no proposal worth saving is a valid outcome.` | Prevent filler ideas; the owner prefers fewer, better proposals. |
+| `run_instruction`: `Finish with` `vwatch runs finish {id}`, `also when the idea pass saved nothing.` | An empty idea pass is no reason to leave the run open. |
+| `run_instruction`: `Report newly saved ideas separately from retained ones.` | A run report must reveal the selection outcome instead of presenting retained ideas as new. |
+| `run_instruction`: `Run state complete confirms current reports and readable facts, not the idea pass.` | Machine status cannot prove the agent performed ideation. |
 
 | `references/cli.md`: `Overview and card/portfolio contexts expose` `idea_states` `with the linked task snapshot and the guarded idea-status revision` | Keep status decisions bound to the selected Task snapshot rather than a separately chosen historical assignment. |
 

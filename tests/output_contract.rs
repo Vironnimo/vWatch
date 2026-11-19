@@ -190,7 +190,8 @@ fn current_document_text_omits_legacy_estimates_and_context_references_week_evid
     let today = chrono::Local::now().date_naive();
     let week_start = today - chrono::Duration::days(today.weekday().num_days_from_monday() as i64);
     let previous_week = (week_start - chrono::Duration::days(3)).to_string();
-    svc.put_card("demo", common::card_with(serde_json::json!({
+    common::save_card(&svc, "demo", common::card_with(serde_json::json!({
+        "suggestions": common::card_suggesting()["suggestions"],
         "recent_changes": [
             {"date": today.to_string(), "title": "Neuer Export", "detail": "Dieses Detail stammt aus der aktuellen Woche."},
             {"date": previous_week, "title": "Datiertes Ergebnis", "detail": "Ein eindeutiger Beleg aus der Berichtswoche."}
@@ -199,7 +200,7 @@ fn current_document_text_omits_legacy_estimates_and_context_references_week_evid
             {"date": previous_week, "title": "Erster erfolgreicher Import"},
             {"date": today.to_string(), "title": "Weiterer erfolgreicher Import"}
         ]
-    })), false, false).unwrap();
+    })), false).unwrap();
     let mut card = svc.card("demo").unwrap()["card"].clone();
     card["reentry"]["effort"] = serde_json::json!("half-day");
     card["suggestions"][0]["effort"] = serde_json::json!("S");
@@ -207,7 +208,7 @@ fn current_document_text_omits_legacy_estimates_and_context_references_week_evid
     svc.put_portfolio(serde_json::json!({"greeting": "Moin"}), false, false)
         .unwrap();
     let mut brief = svc.portfolio().unwrap()["portfolio"].clone();
-    brief["focus"] = serde_json::json!([{"id": "old-focus", "title": "Unveränderte Aktion", "effort": "half-day"}]);
+    brief["synergies"] = serde_json::json!([{"id": "old-synergy", "title": "Unveränderte Aktion", "why": "Beide profitieren.", "effort": "half-day"}]);
     svc.store().rewrite_latest_portfolio(&brief).unwrap();
 
     for args in [&["card", "show", "demo"][..], &["portfolio", "show"][..]] {
@@ -385,21 +386,22 @@ fn a_paged_write_keeps_its_token_and_undo_without_repeating_the_write() {
     svc.put_card("demo", common::card(), false, false).unwrap();
     svc.put_portfolio(serde_json::json!({"greeting": "Moin."}), false, false)
         .unwrap();
-    let token = svc.portfolio_context(&[]).unwrap()["context_token"]
+    let token = svc.ideas_context().unwrap()["portfolio_token"]
         .as_str()
         .unwrap()
         .to_owned();
     // Item receipts remain complete even when their IDs and titles need pages.
-    let brief = serde_json::json!({"greeting": "Moin.", "patterns": (0..100)
-        .map(|i| serde_json::json!({"title":format!("Pattern{i}{}", "x".repeat(100)), "why":"Prüfen"}))
+    let brief = serde_json::json!({"synergies": (0..100)
+        .map(|i| serde_json::json!({"title":format!("Synergy{i}{}", "x".repeat(100)), "why":"Prüfen"}))
         .collect::<Vec<_>>()});
     let file = temp.path().join("brief.json");
     std::fs::write(&file, serde_json::to_vec(&brief).unwrap()).unwrap();
     let (status, mut page) = run(
         &home,
         &[
-            "portfolio",
+            "ideas",
             "put",
+            "--portfolio",
             "--file",
             file.to_str().unwrap(),
             "--context-token",
@@ -428,7 +430,7 @@ fn a_paged_write_keeps_its_token_and_undo_without_repeating_the_write() {
     }
     assert!(pages > 0);
     assert_eq!(
-        svc.portfolio().unwrap()["portfolio"]["patterns"]
+        svc.portfolio().unwrap()["portfolio"]["synergies"]
             .as_array()
             .unwrap()
             .len(),
@@ -443,8 +445,7 @@ fn a_paged_write_keeps_its_token_and_undo_without_repeating_the_write() {
         .as_str()
         .unwrap()
         .to_owned();
-    let mut changed = brief;
-    changed["greeting"] = serde_json::json!("Saved before output failed");
+    let changed = serde_json::json!({"greeting": "Saved before output failed"});
     std::fs::write(&file, serde_json::to_vec(&changed).unwrap()).unwrap();
     let (status, failure) = run(
         &home,
@@ -469,7 +470,7 @@ fn a_paged_write_keeps_its_token_and_undo_without_repeating_the_write() {
     assert_eq!(saved["version"], 3);
     assert_eq!(saved["portfolio"]["greeting"], "Saved before output failed");
     assert_eq!(
-        saved["portfolio"]["patterns"].as_array().unwrap().len(),
+        saved["portfolio"]["synergies"].as_array().unwrap().len(),
         100
     );
 }
@@ -483,7 +484,7 @@ fn card_save_receipt_keeps_recovery_and_item_ids_without_echoing_the_document() 
     let (svc, _) = common::service(&home);
     svc.add_project(repo.to_str().unwrap(), Some("demo"), Some("Demo"))
         .unwrap();
-    let saved = svc.put_card("demo", common::card(), false, false).unwrap();
+    let saved = common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     let item_id = saved["items"][0]["id"].as_str().unwrap();
     let mut older = saved["card"].clone();
     older.as_object_mut().unwrap().remove("handbook");
@@ -512,11 +513,11 @@ fn card_save_receipt_keeps_recovery_and_item_ids_without_echoing_the_document() 
     let (status, preview) = run(&home, &preview_args);
     assert_eq!(status, 0, "{preview}");
     assert!(preview.starts_with("Card is valid. Dry run: nothing was saved."));
-    assert_eq!(svc.card("demo").unwrap()["version"], 1);
+    assert_eq!(svc.card("demo").unwrap()["version"], 2);
 
     let (status, receipt) = run(&home, &args);
     assert_eq!(status, 0, "{receipt}");
-    assert!(receipt.starts_with("Card saved as version 2."));
+    assert!(receipt.starts_with("Card saved as version 3."));
     assert!(receipt.contains("Context token:"));
     assert!(receipt.contains("Project: demo"));
     assert!(receipt
@@ -545,10 +546,10 @@ fn card_save_receipt_keeps_recovery_and_item_ids_without_echoing_the_document() 
 
     let (status, replay) = run(&home, &args);
     assert_eq!(status, 0, "{replay}");
-    assert!(replay.starts_with("Card already saved as version 2; no version was added."));
+    assert!(replay.starts_with("Card already saved as version 3; no version was added."));
     assert!(replay.contains(item_id));
     assert!(continuation(&replay).is_none());
-    assert_eq!(svc.card("demo").unwrap()["version"], 2);
+    assert_eq!(svc.card("demo").unwrap()["version"], 3);
 
     let mut json_args = args.to_vec();
     json_args.push("--json");
@@ -569,12 +570,16 @@ fn card_save_receipt_keeps_recovery_and_item_ids_without_echoing_the_document() 
 #[test]
 fn portfolio_save_receipt_distinguishes_preview_save_merge_and_replay() {
     let home = tempfile::tempdir().unwrap();
+    let repos = tempfile::tempdir().unwrap();
     let (svc, _) = common::service(home.path());
+    let repo = common::demo_repo(repos.path());
+    svc.add_project(repo.to_str().unwrap(), Some("demo"), Some("Demo"))
+        .unwrap();
     let payload = serde_json::json!({
         "greeting":"Guten Morgen",
-        "patterns": (0..24).map(|i| serde_json::json!({
-            "title":format!("Muster {i}"), "why":"Prüfen",
-            "evidence":format!("OmittedEvidence{}", "x".repeat(550))
+        "park_or_revive": (0..24).map(|i| serde_json::json!({
+            "project":"demo", "verdict": if i == 0 { "park" } else { "finish" },
+            "why":format!("OmittedEvidence{i}{}", "x".repeat(550))
         })).collect::<Vec<_>>()
     })
     .to_string();
@@ -584,7 +589,10 @@ fn portfolio_save_receipt_distinguishes_preview_save_merge_and_replay() {
     );
     assert_eq!(status, 0, "{preview}");
     assert!(preview.starts_with("Portfolio brief is valid. Dry run: nothing was saved."));
-    assert!(preview.contains("assigned on save | pattern | Muster 0 | new"));
+    assert!(
+        preview.contains("assigned on save | verdict | demo: park | new"),
+        "{preview}"
+    );
     assert!(!preview.contains("OmittedEvidence"));
     assert_eq!(svc.portfolio().unwrap_err().code, "no_portfolio");
 
@@ -607,7 +615,7 @@ fn portfolio_save_receipt_distinguishes_preview_save_merge_and_replay() {
     assert!(!receipt.contains("OmittedEvidence"));
     assert!(continuation(&receipt).is_none());
     let stored = svc.portfolio().unwrap();
-    for item in stored["portfolio"]["patterns"].as_array().unwrap() {
+    for item in stored["portfolio"]["park_or_revive"].as_array().unwrap() {
         assert!(receipt.contains(item["id"].as_str().unwrap()));
     }
     let (status, replay) = run(home.path(), &args);
@@ -654,8 +662,8 @@ fn portfolio_save_receipt_distinguishes_preview_save_merge_and_replay() {
     assert!(!merged.contains("OmittedEvidence"));
     assert!(continuation(&merged).is_none());
     assert_eq!(
-        svc.portfolio().unwrap()["portfolio"]["patterns"],
-        stored["portfolio"]["patterns"]
+        svc.portfolio().unwrap()["portfolio"]["park_or_revive"],
+        stored["portfolio"]["park_or_revive"]
     );
 }
 

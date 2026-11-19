@@ -403,9 +403,10 @@ impl VWatch {
     }
 
     pub fn validate_pref(&self, key: &str, value: &Value) -> Result<()> {
+        // "focus" is retired; stored preferences may still name it when the window saves them back.
         const MODULES: &[&str] = &[
             "focus", "projects", "waiting", "safety", "recent", "across", "ideas", "pulse", "kpis",
-            "cards", "tasks", "changes", "night", "space", "parking", "week",
+            "cards", "tasks", "changes", "night", "space", "parking", "week", "github",
         ];
         match key {
             "language" if !value.as_str().is_some_and(|v| ["en", "de"].contains(&v)) => Err(

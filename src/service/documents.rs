@@ -1,6 +1,136 @@
 //! Document validation, guarded writes, replay and restoration.
 use super::*;
 
+/// The part of a document a write may change. The daily status review owns every
+/// field except proposals; the idea pass owns only the proposal fields.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Status,
+    Proposals,
+}
+
+impl Part {
+    /// Keeps replay records of the two parts apart: the same payload means different writes.
+    fn request(self) -> &'static str {
+        match self {
+            Part::Status => "put",
+            Part::Proposals => "proposals",
+        }
+    }
+
+    /// Rejects fields the other part owns before anything is validated or saved. A status
+    /// write may echo the stored proposals unchanged, as a document read back in full does;
+    /// those fields are dropped and the stored ones stay.
+    fn check(
+        self,
+        kind: Kind,
+        payload: &mut Value,
+        previous: Option<&Value>,
+        project: Option<&str>,
+    ) -> Result<()> {
+        let (code, name) = match kind {
+            Kind::Card => ("invalid_card", "card"),
+            Kind::Portfolio => ("invalid_portfolio", "brief"),
+        };
+        let owned = kind.proposal_fields();
+        let sent: Vec<&str> = payload
+            .as_object()
+            .map(|fields| fields.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        let target =
+            project.map_or_else(|| "--portfolio".to_owned(), |id| format!("--project {id}"));
+        match self {
+            Part::Status => {
+                let unchanged = |field: &str| match previous.and_then(|p| p.get(field)) {
+                    Some(before) => payload[field] == *before,
+                    None => payload[field].as_array().is_some_and(Vec::is_empty),
+                };
+                let (echoed, foreign): (Vec<&str>, Vec<&str>) = sent
+                    .iter()
+                    .copied()
+                    .filter(|f| owned.contains(f))
+                    .partition(|f| unchanged(f));
+                let echoed: Vec<String> = echoed.into_iter().map(str::to_owned).collect();
+                let foreign: Vec<String> = foreign.into_iter().map(str::to_owned).collect();
+                if let Some(fields) = payload.as_object_mut() {
+                    for field in &echoed {
+                        fields.remove(field);
+                    }
+                }
+                if !foreign.is_empty() {
+                    return Err(VWatchError::new(code, format!("The {name} was not saved: {} belong to the idea pass.", foreign.join(", ")))
+                        .hint(format!("Remove {} and save the rest again; the {name} keeps its current proposals. The idea pass saves proposals with `vwatch ideas put {target}`.", foreign.join(", "))));
+                }
+            }
+            Part::Proposals => {
+                if !payload.is_object() {
+                    return Err(VWatchError::new(
+                        code,
+                        "The proposals were not saved: send a JSON object.",
+                    )
+                    .hint(format!("Send an object with only {}.", owned.join(", "))));
+                }
+                let foreign: Vec<&str> = sent
+                    .iter()
+                    .copied()
+                    .filter(|f| !owned.contains(f))
+                    .collect();
+                if !foreign.is_empty() {
+                    return Err(VWatchError::new(
+                        code,
+                        format!(
+                            "The proposals were not saved: {} belong to the status review.",
+                            foreign.join(", ")
+                        ),
+                    )
+                    .hint(format!(
+                        "Send only {}. Status fields are saved with `vwatch {} put`.",
+                        owned.join(", "),
+                        if project.is_some() {
+                            "card"
+                        } else {
+                            "portfolio"
+                        }
+                    )));
+                }
+                if previous.is_none() {
+                    let save = project.map_or_else(
+                        || "vwatch portfolio put".to_owned(),
+                        |id| format!("vwatch card put {id}"),
+                    );
+                    return Err(VWatchError::new("nothing_to_merge", format!("There is no {name} to add proposals to yet. Nothing was saved."))
+                        .hint(format!("The status review saves the first {name} with `{save}`; add proposals afterwards.")));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A complete status document without `--merge` keeps the current proposals.
+    /// Returns the inherited fields, which keep their earlier word-limit leniency.
+    fn inherit(
+        self,
+        kind: Kind,
+        payload: &mut Value,
+        merge: bool,
+        previous: Option<&Value>,
+    ) -> Vec<String> {
+        let (Part::Status, false, Some(previous), Some(fields)) =
+            (self, merge, previous, payload.as_object_mut())
+        else {
+            return Vec::new();
+        };
+        let mut inherited = Vec::new();
+        for field in kind.proposal_fields() {
+            if let Some(value) = previous.get(*field) {
+                fields.insert((*field).to_owned(), value.clone());
+                inherited.push((*field).to_owned());
+            }
+        }
+        inherited
+    }
+}
+
 /// Whether a handbook command reads like something other than what the owner types:
 /// commands quoted in a sentence, a URL behind a command, or a shortcut to click.
 fn not_typed(how: &str) -> bool {
@@ -288,6 +418,8 @@ impl VWatch {
         self.put_card_guarded(id, payload, merge, dry_run, Some(&token))
     }
 
+    /// Saves a card's status review. Proposal fields belong to the idea pass: sending
+    /// them is an error, and a complete card without `--merge` keeps them.
     pub fn put_card_guarded(
         &self,
         id: &str,
@@ -296,8 +428,60 @@ impl VWatch {
         dry_run: bool,
         context_token: Option<&str>,
     ) -> Result<Value> {
+        self.write_card(id, payload, merge, dry_run, context_token, Part::Status)
+    }
+
+    /// Saves the idea pass's proposals for one project, or for the brief when `project`
+    /// is `None`. The rest of the document and the evidence it was reviewed against stay
+    /// as they are, so a proposals write never makes a stale review look current.
+    pub fn put_proposals_guarded(
+        &self,
+        project: Option<&str>,
+        payload: Value,
+        dry_run: bool,
+        context_token: Option<&str>,
+    ) -> Result<Value> {
+        let written = match project {
+            Some(id) => self.write_card(id, payload, true, dry_run, context_token, Part::Proposals),
+            None => self.write_portfolio(payload, true, dry_run, context_token, Part::Proposals),
+        };
+        // The idea pass reads one context for every target; recovery starts there.
+        written.map_err(|mut error| {
+            let token = if project.is_some() { "that project's context_token" } else { "portfolio_token" };
+            match error.code.as_str() {
+                "version_conflict" => error.hint = Some(format!("Run `vwatch ideas context` again, reconcile your proposals with the current suggestions, ratings and ideas, then retry with {token}.")),
+                "context_required" => error.hint = Some(format!("Run `vwatch ideas context` and pass {token} with --context-token. Schema-only --dry-run may omit it.")),
+                _ => {}
+            }
+            error
+        })
+    }
+
+    /// The convenience form of [`Self::put_proposals_guarded`] for in-process callers.
+    pub fn put_proposals(
+        &self,
+        project: Option<&str>,
+        payload: Value,
+        dry_run: bool,
+    ) -> Result<Value> {
+        if let Some(id) = project {
+            self.project(id)?;
+        }
+        let token = self.store.context_token(project)?;
+        self.put_proposals_guarded(project, payload, dry_run, Some(&token))
+    }
+
+    fn write_card(
+        &self,
+        id: &str,
+        payload: Value,
+        merge: bool,
+        dry_run: bool,
+        context_token: Option<&str>,
+        part: Part,
+    ) -> Result<Value> {
         let project = self.project(id)?;
-        let request = document_request(&json!(["put", merge, payload]));
+        let request = document_request(&json!([part.request(), merge, payload]));
         if !dry_run {
             if let Some(result) = self.document_replay(Some(id), context_token, &request)? {
                 return Ok(result);
@@ -312,11 +496,24 @@ impl VWatch {
             return Err(error);
         }
         let previous = self.store.latest_card(id)?;
-        let saved = self.saved_items(Some(id))?;
         let mut payload = payload;
+        part.check(
+            Kind::Card,
+            &mut payload,
+            previous.as_ref().map(|c| &c.data),
+            Some(id),
+        )?;
+        let inherited = part.inherit(
+            Kind::Card,
+            &mut payload,
+            merge,
+            previous.as_ref().map(|c| &c.data),
+        );
+        let saved = self.saved_items(Some(id))?;
         keep_items(Kind::Card, &mut payload, &saved)?;
         let sent = sent_fields(&payload, merge);
-        let kept = kept_fields(previous.as_ref().map(|c| &c.data), sent.as_deref());
+        let mut kept = kept_fields(previous.as_ref().map(|c| &c.data), sent.as_deref());
+        kept.extend(inherited);
         let payload = Self::merged(previous.as_ref().map(|c| &c.data), payload, merge, "card")?;
         let (clean, warnings) = cards::validate(Kind::Card, &payload, &kept).map_err(|problems| {
             let merged = if merge { " With --merge, fields marked (from the previous card) were not in your document: send corrected versions of those too." } else { "" };
@@ -342,12 +539,13 @@ impl VWatch {
         }
         let changed = changed_fields(Kind::Card, previous.as_ref().map(|c| &c.data), &clean);
         // fields the previous card lacked and this save did not send end up empty; say so
+        let proposals = part == Part::Proposals;
         let lacking = previous
             .as_ref()
-            .map(|c| Kind::Card.missing_fields(&c.data))
+            .map(|c| Kind::Card.missing_fields_of(&c.data, proposals))
             .unwrap_or_default();
         let unfilled: Vec<String> = Kind::Card
-            .missing_fields(&payload)
+            .missing_fields_of(&payload, proposals)
             .into_iter()
             .filter(|f| lacking.contains(f))
             .collect();
@@ -394,12 +592,25 @@ impl VWatch {
             &self.warning_acknowledgements(id)?,
             &self.project_task_basis(id)?,
         );
-        let basis = CardBasis {
-            fingerprint: &stored.fingerprint,
-            head: stored.data["head"].as_str(),
-            ci: settled_ci(&stored.data),
-            parts: &parts,
-            owner: Some(&owner),
+        let reviewed = previous.as_ref().filter(|_| proposals);
+        let reviewed_parts = reviewed.map(|c| c.basis.clone().unwrap_or(Value::Null));
+        let basis = match (reviewed, &reviewed_parts) {
+            (Some(card), Some(parts)) => CardBasis {
+                status_at: Some(&card.status_at),
+                fingerprint: &card.fingerprint,
+                head: card.head.as_deref(),
+                ci: card.ci.as_deref(),
+                parts,
+                owner: card.owner_basis.as_ref(),
+            },
+            _ => CardBasis {
+                status_at: None,
+                fingerprint: &stored.fingerprint,
+                head: stored.data["head"].as_str(),
+                ci: settled_ci(&stored.data),
+                parts: &parts,
+                owner: Some(&owner),
+            },
         };
         let write = self.store.add_card_guarded(
             id,
@@ -528,6 +739,7 @@ impl VWatch {
         }
         let parts = card.basis.unwrap_or(Value::Null);
         let basis = CardBasis {
+            status_at: Some(&card.status_at),
             fingerprint: &card.fingerprint,
             head: card.head.as_deref(),
             ci: card.ci.as_deref(),
@@ -598,6 +810,7 @@ impl VWatch {
             &self.now(),
             &p.data,
             &basis,
+            Some(&p.status_at),
             token.unwrap(),
             &request,
         )?;
@@ -624,6 +837,7 @@ impl VWatch {
         self.put_portfolio_guarded(payload, merge, dry_run, Some(&token))
     }
 
+    /// Saves the brief's status part. Proposal fields belong to the idea pass, as on cards.
     pub fn put_portfolio_guarded(
         &self,
         payload: Value,
@@ -631,7 +845,18 @@ impl VWatch {
         dry_run: bool,
         context_token: Option<&str>,
     ) -> Result<Value> {
-        let request = document_request(&json!(["put", merge, payload]));
+        self.write_portfolio(payload, merge, dry_run, context_token, Part::Status)
+    }
+
+    fn write_portfolio(
+        &self,
+        payload: Value,
+        merge: bool,
+        dry_run: bool,
+        context_token: Option<&str>,
+        part: Part,
+    ) -> Result<Value> {
+        let request = document_request(&json!([part.request(), merge, payload]));
         if !dry_run {
             if let Some(result) = self.document_replay(None, context_token, &request)? {
                 return Ok(result);
@@ -646,18 +871,21 @@ impl VWatch {
             return Err(error);
         }
         let previous = self.store.latest_portfolio()?;
-        let inherited_checks = merge && payload.get("idea_checks").is_none();
-        let saved = self.saved_items(None)?;
+        let current = previous
+            .as_ref()
+            .map(|p| Kind::Portfolio.without_retired(&p.data));
         let mut payload = payload;
+        part.check(Kind::Portfolio, &mut payload, current.as_ref(), None)?;
+        let inherited = part.inherit(Kind::Portfolio, &mut payload, merge, current.as_ref());
+        let inherited_checks = current.is_some()
+            && (payload.get("idea_checks").is_none()
+                || inherited.iter().any(|f| f == "idea_checks"));
+        let saved = self.saved_items(None)?;
         keep_items(Kind::Portfolio, &mut payload, &saved)?;
         let sent = sent_fields(&payload, merge);
-        let kept = kept_fields(previous.as_ref().map(|p| &p.data), sent.as_deref());
-        let payload = Self::merged(
-            previous.as_ref().map(|p| &p.data),
-            payload,
-            merge,
-            "portfolio brief",
-        )?;
+        let mut kept = kept_fields(current.as_ref(), sent.as_deref());
+        kept.extend(inherited);
+        let payload = Self::merged(current.as_ref(), payload, merge, "portfolio brief")?;
         let (clean, warnings) = cards::validate(Kind::Portfolio, &payload, &kept).map_err(|problems| {
             VWatchError::new("invalid_portfolio", format!("The brief was not saved: {}", mark_inherited(&problems, sent.as_deref(), "brief")))
                 .hint(format!("Fix the listed fields and send it again. {} `vwatch schema portfolio` describes the fields.", if merge { "With --merge, fields marked (from the previous brief) were inherited: include corrected versions of those fields too." } else { "" }))
@@ -666,14 +894,10 @@ impl VWatch {
         let known: Vec<String> = self.store.projects()?.into_iter().map(|p| p.id).collect();
         let items = |key: &str| clean[key].as_array().cloned().unwrap_or_default();
         let mut refs: Vec<String> = Vec::new();
-        for item in items("focus").iter().chain(items("park_or_revive").iter()) {
+        for item in items("park_or_revive") {
             refs.extend(item["project"].as_str().map(str::to_owned));
         }
-        for (list, key) in [
-            ("patterns", "projects"),
-            ("synergies", "projects"),
-            ("idea_checks", "fits"),
-        ] {
+        for (list, key) in [("synergies", "projects"), ("idea_checks", "fits")] {
             for item in items(list) {
                 refs.extend(
                     item[key]
@@ -711,7 +935,7 @@ impl VWatch {
             .collect();
         if !strange.is_empty() {
             return Err(VWatchError::new("unknown_idea", format!("The brief assesses ideas that are not parked: {}.", strange.join(", ")))
-                .hint("Use the ids from `owner_ideas` in `vwatch portfolio context`; the owner may have removed an idea since."));
+                .hint("Use the ids from `owner_ideas` in `vwatch ideas context`; the owner may have removed an idea since."));
         }
         let mut warnings = warnings;
         warnings.extend(unknown_item_ids(Kind::Portfolio, &payload, &saved));
@@ -733,7 +957,15 @@ impl VWatch {
             &saved,
             &clean,
         );
-        let mut basis = self.portfolio_basis()?;
+        // A proposals write keeps the evidence the brief's status was reviewed against.
+        let mut basis = match previous.as_ref().and_then(|brief| brief.basis.as_ref()) {
+            Some(reviewed) if part == Part::Proposals => {
+                let mut basis = reviewed.clone();
+                basis["@ideas"] = self.portfolio_basis()?["@ideas"].clone();
+                basis
+            }
+            _ => self.portfolio_basis()?,
+        };
         if inherited_checks {
             let mut stale = Vec::new();
             for check in clean["idea_checks"].as_array().into_iter().flatten() {
@@ -751,7 +983,7 @@ impl VWatch {
                     ideas.remove(&id);
                 }
             }
-            if !stale.is_empty() {
+            if !stale.is_empty() && part == Part::Proposals {
                 warnings.push(format!("Retained idea checks refer to earlier owner-idea revisions: {}. Reassess these ideas and include idea_checks in the next brief write.", stale.join(", ")));
             }
         }
@@ -765,6 +997,10 @@ impl VWatch {
             &self.now(),
             &clean,
             &basis,
+            previous
+                .as_ref()
+                .filter(|_| part == Part::Proposals)
+                .map(|brief| brief.status_at.as_str()),
             context_token.expect("checked before validation"),
             &request,
         )?;

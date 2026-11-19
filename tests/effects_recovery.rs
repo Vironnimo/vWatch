@@ -13,7 +13,7 @@ fn project_trash_preserves_identity_cards_feedback_tasks_and_owner_instructions(
         .unwrap();
     svc.set_status("demo", Some("parked"), Some("Nächsten Monat"))
         .unwrap();
-    svc.put_card("demo", card(), false, false).unwrap();
+    common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     svc.put_card("demo", json!({"headline":"Zweite Fassung"}), true, false)
         .unwrap();
     let suggestion = svc.card("demo").unwrap()["card"]["suggestions"][0]["id"]
@@ -57,7 +57,7 @@ fn project_trash_preserves_identity_cards_feedback_tasks_and_owner_instructions(
     assert_eq!(svc.store().card_history("demo").unwrap(), history);
     assert_eq!(svc.feedback(None).unwrap(), feedback);
     assert_eq!(svc.tasks(None).unwrap(), tasks);
-    assert_eq!(svc.card("demo").unwrap()["version"], 2);
+    assert_eq!(svc.card("demo").unwrap()["version"], 3);
     assert_eq!(
         svc.remove_project("unknown").unwrap_err().code,
         "project_not_found"

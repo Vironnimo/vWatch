@@ -128,7 +128,8 @@ def main() -> int:
     if root.exists():
         if not (root / MARKER).is_file():
             raise SystemExit(f"{root} exists and is not a demo folder; choose another --root")
-        shutil.rmtree(root)
+        # Git marks its object files read-only, which Windows refuses to delete as they are.
+        shutil.rmtree(root, onexc=lambda _f, path, _e: (os.chmod(path, 0o666), os.remove(path)))
     root.mkdir(parents=True)
     (root / MARKER).write_text("Created by scripts/readme-assets/seed.py\n", encoding="utf-8")
     now = datetime.now(timezone.utc).astimezone()
@@ -137,7 +138,9 @@ def main() -> int:
     if args.replay:
         import replay  # noqa: PLC0415
 
-        replay.run(lambda *call: vwatch(args.cli, home, *call), HERE / "demo-state")
+        # A visit before the replay makes Discover show the replayed proposals as new.
+        vwatch(args.cli, home, "overview", "--visit")
+        replay.run(lambda *call: vwatch(args.cli, home, *call), HERE / "demo-state", root / "replay")
     print(f"Demo instance: {home}")
     return 0
 

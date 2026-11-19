@@ -427,24 +427,28 @@ fn proposals_survive_report_omission_and_card_replays_do_not_duplicate_history()
     let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    let context = svc.context("demo").unwrap();
-    let token = context["context_token"].as_str().unwrap();
+    svc.put_card("demo", card(), false, false).unwrap();
+    let ideas = svc.ideas_context().unwrap();
+    let token = ideas["projects"][0]["context_token"].as_str().unwrap();
+    let suggestions = json!({"suggestions": common::card_suggesting()["suggestions"]});
     let saved = svc
-        .put_card_guarded("demo", card(), false, false, Some(token))
+        .put_proposals_guarded(Some("demo"), suggestions.clone(), false, Some(token))
         .unwrap();
     let proposal = saved["card"]["suggestions"][0].clone();
     let id = proposal["id"].as_str().unwrap();
     let db = rusqlite::Connection::open(tmp.path().join("vwatch.db")).unwrap();
     let events = count(&db, "content_history");
-    svc.put_card_guarded("demo", card(), false, false, Some(token))
+    let replay = svc
+        .put_proposals_guarded(Some("demo"), suggestions, false, Some(token))
         .unwrap();
+    assert_eq!(replay["already_saved"], true);
     assert_eq!(count(&db, "content_history"), events);
     clock.advance(Duration::days(1));
-    svc.put_card(
+    common::save_card(
+        &svc,
         "demo",
         json!({"headline":"Weiter","suggestions":[]}),
         true,
-        false,
     )
     .unwrap();
     let proposals = svc.proposals(Some("demo"), None).unwrap();
@@ -472,22 +476,20 @@ fn proposals_survive_report_omission_and_card_replays_do_not_duplicate_history()
         svc.feedback(None).unwrap()[0]["item"]["title"],
         proposal["title"]
     );
-    assert_eq!(
-        svc.context("demo").unwrap()["retained_proposals"][0]["id"],
-        id
-    );
-    let compare = svc.compare_documents(Some("demo"), 1, 2).unwrap();
+    assert!(svc.ideas_context().unwrap()["earlier_proposals"][0]
+        .as_str()
+        .unwrap()
+        .starts_with(&format!("{id} ")));
+    let compare = svc.compare_documents(Some("demo"), 2, 4).unwrap();
     assert!(compare["changes"]
         .as_array()
         .unwrap()
         .iter()
         .any(|f| f["field"] == "suggestions"));
-    svc.put_card("demo", json!({"suggestions":[proposal]}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions":[proposal]}), true).unwrap();
     let mut reclassified = proposal.clone();
     reclassified["category"] = json!("recommendation");
-    svc.put_card("demo", json!({"suggestions":[reclassified]}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions":[reclassified]}), true).unwrap();
     let recommendations = svc.proposals(Some("demo"), Some("recommendation")).unwrap();
     assert_eq!(recommendations["proposals"][0]["id"], id);
     assert_eq!(
@@ -515,7 +517,7 @@ fn document_normalization_updates_history_and_retains_new_item_ids() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo", card(), false, false).unwrap();
+    common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     svc.put_portfolio(json!({"greeting":"Hallo"}), false, false)
         .unwrap();
     let old_card = svc.store().latest_card("demo").unwrap().unwrap();
@@ -568,10 +570,8 @@ fn document_normalization_updates_history_and_retains_new_item_ids() {
         .rewrite_latest_portfolio(&normalized_brief)
         .unwrap();
     assert_eq!(count(&db, "content_history"), event_count);
-    svc.put_card("demo", json!({"suggestions":[]}), true, false)
-        .unwrap();
-    svc.put_portfolio(json!({"new_apps":[]}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions":[]}), true).unwrap();
+    common::save_brief(&svc, json!({"new_apps":[]}), true).unwrap();
     let proposals = svc.store().proposals().unwrap();
     for id in ["normalized-suggestion", "normalized-app"] {
         let retained = proposals.iter().find(|p| p["id"] == id).unwrap();
@@ -586,7 +586,7 @@ fn document_update_migration_repairs_already_normalized_proposals_once() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo", card(), false, false).unwrap();
+    common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     drop(svc);
     let db = rusqlite::Connection::open(tmp.path().join("vwatch.db")).unwrap();
     db.execute_batch(
@@ -698,9 +698,9 @@ fn owner_edits_undo_and_removal_are_journaled_and_newer_idea_edits_are_guarded()
     let tmp = tempfile::tempdir().unwrap();
     let (svc, _) = service(tmp.path());
     let id = svc.add_idea("Erste Idee").unwrap()["id"].as_i64().unwrap();
-    svc.put_portfolio(
+    common::save_brief(
+        &svc,
         json!({"greeting":"Hallo","idea_checks":[{"idea":id,"verdict":"build","why":"Nützlich"}]}),
-        false,
         false,
     )
     .unwrap();
@@ -708,11 +708,11 @@ fn owner_edits_undo_and_removal_are_journaled_and_newer_idea_edits_are_guarded()
     assert_eq!(edit["idea"]["revision"], 2);
     assert!(svc.update_idea(id, "Falscher alter Stand", 1).is_err());
     assert_eq!(
-        svc.portfolio_context(&[]).unwrap()["owner_ideas"][0]["checked"],
+        svc.ideas_context().unwrap()["owner_ideas"][0]["checked"],
         false
     );
     let merged = svc
-        .put_portfolio(json!({"greeting": "Unrelated update"}), true, false)
+        .put_proposals(None, json!({"new_apps": []}), false)
         .unwrap();
     assert!(merged["warnings"]
         .as_array()
@@ -723,16 +723,12 @@ fn owner_edits_undo_and_removal_are_journaled_and_newer_idea_edits_are_guarded()
             .unwrap()
             .contains("earlier owner-idea revisions")));
     assert_eq!(
-        svc.due(14, false).unwrap()["portfolio"]["reason"],
-        "owner_idea"
-    );
-    assert_eq!(
-        svc.portfolio_context(&[]).unwrap()["owner_ideas"][0]["checked"],
+        svc.ideas_context().unwrap()["owner_ideas"][0]["checked"],
         false
     );
-    svc.put_portfolio(json!({"idea_checks": [{"idea": id, "verdict": "later", "why": "Review the new wording later"}]}), true, false).unwrap();
+    common::save_brief(&svc, json!({"idea_checks": [{"idea": id, "verdict": "later", "why": "Review the new wording later"}]}), true).unwrap();
     assert_eq!(
-        svc.portfolio_context(&[]).unwrap()["owner_ideas"][0]["checked"],
+        svc.ideas_context().unwrap()["owner_ideas"][0]["checked"],
         true
     );
     let token = edit["undo"]
@@ -763,14 +759,9 @@ fn migration_preserves_old_documents_and_is_idempotent_and_writes_are_atomic() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo", card(), false, false).unwrap();
-    svc.put_card(
-        "demo",
-        json!({"headline":"Version zwei","suggestions":[]}),
-        true,
-        false,
-    )
-    .unwrap();
+    common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
+    svc.put_card("demo", json!({"headline":"Version zwei"}), true, false)
+        .unwrap();
     drop(svc);
     let db = rusqlite::Connection::open(tmp.path().join("vwatch.db")).unwrap();
     remove_history_schema(&db);
@@ -810,7 +801,7 @@ fn migration_preserves_old_documents_and_is_idempotent_and_writes_are_atomic() {
             .unwrap(),
         vwatch::store::FactsSave::FactsChanged
     );
-    assert_eq!(svc.card_history("demo").unwrap()["current_version"], 2);
+    assert_eq!(svc.card_history("demo").unwrap()["current_version"], 3);
     assert_eq!(
         svc.proposals(None, None).unwrap()["proposals"]
             .as_array()
@@ -829,7 +820,7 @@ fn migration_preserves_old_documents_and_is_idempotent_and_writes_are_atomic() {
     assert!(svc
         .put_card("demo", json!({"headline":"Nicht gespeichert"}), true, false)
         .is_err());
-    assert_eq!(svc.card_history("demo").unwrap()["current_version"], 2);
+    assert_eq!(svc.card_history("demo").unwrap()["current_version"], 3);
     assert_eq!(count(&db, "content_history"), events);
     db.execute_batch("DROP TRIGGER test_abort; CREATE TRIGGER test_sample_abort BEFORE INSERT ON fact_samples BEGIN SELECT RAISE(ABORT,'test failure'); END;").unwrap();
     let before = svc.store().facts("demo").unwrap().unwrap().data;
@@ -853,7 +844,7 @@ fn real_console_exposes_statistics_history_comparisons_and_guarded_idea_edits() 
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo", card(), false, false).unwrap();
+    common::save_card(&svc, "demo", common::card_suggesting(), false).unwrap();
     svc.put_card("demo", json!({"headline":"Heute neu"}), true, false)
         .unwrap();
     for i in 0..35 {

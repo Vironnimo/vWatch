@@ -4,9 +4,10 @@
 //! `vwatch --json schema` prints. Validation is lenient about extras: unknown fields
 //! are dropped and reported as warnings, while missing or malformed fields fail
 //! with their path. Items the owner reacts to (suggestions and questions on a
-//! card; focus items, patterns, synergies, app ideas and verdicts in the brief)
-//! carry a stable `id`; new items get one, and an agent keeps an item's identity
-//! by sending its previous id again.
+//! card; synergies, app ideas and verdicts in the brief) carry a stable `id`; new
+//! items get one, and an agent keeps an item's identity by sending its previous id
+//! again. Proposal fields belong to the idea pass; every other field belongs to the
+//! status review. Retired brief fields (focus, patterns) remain only in history.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -252,25 +253,6 @@ const CARD: &[Field] = &[
     f("handbook", Ty::Obj(HANDBOOK), Filled),
 ];
 
-const FOCUS: &[Field] = &[
-    f("id", Ty::Nullable(&Ty::Id), Null),
-    f("project", SHORT, Required),
-    f("title", words(8), Required),
-    f("why", WHY, Required),
-    f("done_when", DONE_WHEN, Text("")),
-];
-const PATTERN: &[Field] = &[
-    f("id", Ty::Nullable(&Ty::Id), Null),
-    f("title", words(8), Required),
-    f("why", WHY, Required),
-    f("projects", Ty::List(&SHORT, None), Empty),
-    f("evidence", TEXT, Text("")),
-    f(
-        "severity",
-        Ty::Enum(&["info", "warn", "risk"]),
-        Text("info"),
-    ),
-];
 const SYNERGY: &[Field] = &[
     f("id", Ty::Nullable(&Ty::Id), Null),
     f(
@@ -334,8 +316,6 @@ const PORTFOLIO: &[Field] = &[
         },
         Required,
     ),
-    f("focus", Ty::List(&Ty::Obj(FOCUS), Some(3)), Empty),
-    f("patterns", Ty::List(&Ty::Obj(PATTERN), None), Empty),
     f("synergies", Ty::List(&Ty::Obj(SYNERGY), None), Empty),
     f("new_apps", Ty::List(&Ty::Obj(APP_IDEA), None), Empty),
     f("park_or_revive", Ty::List(&Ty::Obj(VERDICT), None), Empty),
@@ -355,11 +335,34 @@ pub fn proposal_category(item: &Value, kind: &str) -> &'static str {
     }
 }
 
+/// Brief fields that earlier versions stored and the current schema no longer has.
+/// Their items stay identifiable in history.
+const RETIRED: &[&str] = &["focus", "patterns"];
+
 impl Kind {
+    /// The fields only the idea pass writes. A status write leaves them as they are.
+    pub fn proposal_fields(self) -> &'static [&'static str] {
+        match self {
+            Kind::Card => &["suggestions"],
+            Kind::Portfolio => &["synergies", "new_apps", "idea_checks"],
+        }
+    }
+
+    /// Removes fields the current schema retired, so a merge does not carry them forward.
+    pub fn without_retired(self, doc: &Value) -> Value {
+        let mut doc = doc.clone();
+        if let (Kind::Portfolio, Some(fields)) = (self, doc.as_object_mut()) {
+            for field in RETIRED {
+                fields.remove(*field);
+            }
+        }
+        doc
+    }
+
     /// A current reading view, without obsolete agent estimates. Stored documents,
     /// unknown data and explicitly requested history remain untouched.
     pub fn current_view(self, doc: &Value) -> Value {
-        let mut view = doc.clone();
+        let mut view = self.without_retired(doc);
         let lists: &[&str] = match self {
             Kind::Card => {
                 if let Some(reentry) = view.get_mut("reentry").and_then(Value::as_object_mut) {
@@ -367,7 +370,7 @@ impl Kind {
                 }
                 &["suggestions"]
             }
-            Kind::Portfolio => &["focus", "synergies", "new_apps", "idea_checks"],
+            Kind::Portfolio => &["synergies", "new_apps", "idea_checks"],
         };
         for list in lists {
             for item in view
@@ -435,6 +438,17 @@ impl Kind {
         out
     }
 
+    /// Missing fields one pass can fill: proposal fields for the idea pass, the rest
+    /// for the status review.
+    pub fn missing_fields_of(self, doc: &Value, proposals: bool) -> Vec<String> {
+        let mut out = self.missing_fields(doc);
+        out.retain(|path| {
+            let top = path.split(['.', '[']).next().unwrap_or(path);
+            self.proposal_fields().contains(&top) == proposals
+        });
+        out
+    }
+
     /// The lists whose items carry ids: (list, prefix of generated ids, item kind).
     pub fn items(self) -> &'static [(&'static str, &'static str, &'static str)] {
         match self {
@@ -442,6 +456,7 @@ impl Kind {
                 ("suggestions", "sg", "suggestion"),
                 ("waiting_on_you", "q", "question"),
             ],
+            // Retired lists keep their prefixes so their historical ids still resolve.
             Kind::Portfolio => &[
                 ("focus", "fc", "focus"),
                 ("patterns", "pt", "pattern"),

@@ -83,8 +83,61 @@ pub fn card() -> Value {
         "phase": "active",
         "headline": "Alles ruhig",
         "reentry": {"next_step": "Tests laufen lassen"},
-        "suggestions": [{"type": "feature", "title": "Dark Mode", "why": "Weil nachts."}],
     })
+}
+
+/// The fixture card with one suggestion, saved with [`save_card`].
+pub fn card_suggesting() -> Value {
+    card_with(
+        json!({"suggestions": [{"type": "feature", "title": "Dark Mode", "why": "Weil nachts."}]}),
+    )
+}
+
+/// Saves a card as a daily run does: status fields with `card put`, then any
+/// suggestions with `ideas put`. Returns the last write's receipt.
+pub fn save_card(
+    svc: &VWatch,
+    id: &str,
+    mut payload: Value,
+    merge: bool,
+) -> Result<Value, vwatch::VWatchError> {
+    let proposals = payload
+        .as_object_mut()
+        .and_then(|fields| fields.remove("suggestions"));
+    let mut receipt = Value::Null;
+    if !merge || payload.as_object().is_some_and(|fields| !fields.is_empty()) {
+        receipt = svc.put_card(id, payload, merge, false)?;
+    }
+    if let Some(suggestions) = proposals {
+        receipt = svc.put_proposals(Some(id), json!({"suggestions": suggestions}), false)?;
+    }
+    Ok(receipt)
+}
+
+/// Saves a brief as a daily run does: status fields with `portfolio put`, then
+/// synergies, app ideas and idea checks with `ideas put --portfolio`.
+pub fn save_brief(
+    svc: &VWatch,
+    mut payload: Value,
+    merge: bool,
+) -> Result<Value, vwatch::VWatchError> {
+    let mut proposals = serde_json::Map::new();
+    for field in ["synergies", "new_apps", "idea_checks"] {
+        if let Some(value) = payload
+            .as_object_mut()
+            .and_then(|fields| fields.remove(field))
+        {
+            proposals.insert(field.to_owned(), value);
+        }
+    }
+    let mut receipt = Value::Null;
+    if !merge || payload.as_object().is_some_and(|fields| !fields.is_empty()) {
+        receipt = svc.put_portfolio(payload, merge, false)?;
+    }
+    if !proposals.is_empty() {
+        receipt = svc.put_proposals(None, Value::Object(proposals), false)?;
+    }
+    Ok(receipt)
 }
 
 pub fn card_with(overrides: Value) -> Value {

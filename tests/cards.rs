@@ -87,7 +87,6 @@ fn documents_need_no_effort_estimates_and_drop_legacy_estimates() {
     });
     let portfolio = json!({
         "greeting": "Moin",
-        "focus": [{"id": "focus-export", "project": "demo", "title": "Export prüfen", "why": "Datei bestätigen", "done_when": "Die Datei lässt sich öffnen."}],
         "synergies": [{"id": "synergy-format", "title": "Format teilen", "why": "Daten austauschen", "projects": ["demo", "other"], "evidence": "Beide lesen CSV."}],
         "new_apps": [{"id": "app-viewer", "title": "Dateibetrachter", "pitch": "Exportierte Daten lesen", "because": "Dateien direkt prüfen"}],
         "idea_checks": [{"idea": 42, "verdict": "fold_in", "fits": ["demo"], "why": "Passt zum Export."}]
@@ -105,7 +104,6 @@ fn documents_need_no_effort_estimates_and_drop_legacy_estimates() {
             Kind::Portfolio,
             portfolio,
             vec![
-                ("/focus/0", "focus[0].effort", "1h"),
                 ("/synergies/0", "synergies[0].effort", "M"),
                 ("/new_apps/0", "new_apps[0].effort", "L"),
                 ("/idea_checks/0", "idea_checks[0].effort", "S"),
@@ -134,21 +132,21 @@ fn documents_need_no_effort_estimates_and_drop_legacy_estimates() {
             );
         }
         // A later list item can still lack a field even when the first is current.
-        let list = if kind == Kind::Card {
-            "suggestions"
+        let (list, field) = if kind == Kind::Card {
+            ("suggestions", "done_when")
         } else {
-            "focus"
+            ("synergies", "evidence")
         };
         let mut partial = clean.clone();
         let mut incomplete = partial[list][0].clone();
-        incomplete.as_object_mut().unwrap().remove("done_when");
+        incomplete.as_object_mut().unwrap().remove(field);
         partial[list]
             .as_array_mut()
             .unwrap()
             .extend([incomplete.clone(), incomplete]);
         assert_eq!(
             kind.missing_fields(&partial),
-            vec![format!("{list}[].done_when")]
+            vec![format!("{list}[].{field}")]
         );
     }
 }

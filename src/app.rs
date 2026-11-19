@@ -203,11 +203,6 @@ async fn set_warning_ack(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn mark_changes_read(app: State<'_, AppState>, token: String) -> Reply {
-    write(&app, move |s| s.mark_changes_read(&token)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
 async fn open_project(app: State<'_, AppState>, id: String) -> Reply {
     work(&app, move |s| s.open_project(&id)).await
 }
@@ -455,7 +450,6 @@ pub fn run() {
             undo,
             set_task_status,
             set_warning_ack,
-            mark_changes_read,
             open_project,
             set_pref,
             set_status,

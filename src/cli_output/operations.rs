@@ -281,15 +281,11 @@ pub(super) fn render(command: &str, data: &Value, out: &mut String) {
             );
             tree(out, data, 0);
         }
-        "changes.show" | "changes.read" => {
+        "changes.show" => {
             line(
                 out,
                 0,
-                if command == "changes.read" {
-                    "Changes marked as read."
-                } else {
-                    "Changes since the explicitly acknowledged snapshot."
-                },
+                "Changes since the user's previous session in the window.",
             );
             tree(out, &data["changes"], 0);
         }

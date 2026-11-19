@@ -384,6 +384,20 @@ pub(super) fn execute(
             }
         },
         Cmd::Ideas { action } => match action {
+            IdeasCmd::Context => svc.ideas_context()?,
+            IdeasCmd::Put {
+                project,
+                portfolio: _,
+                file,
+                input_json,
+                dry_run,
+                context_token,
+            } => svc.put_proposals_guarded(
+                project.as_deref(),
+                read_input(file.as_deref(), input_json.as_deref(), stdin)?,
+                dry_run,
+                context_token.as_deref(),
+            )?,
             IdeasCmd::Status { id, status, revision } => match status {
                 Some(status) => svc.set_idea_status(&id, &status.to_ascii_lowercase(), revision.as_deref().ok_or_else(|| VWatchError::new("invalid_arguments", "A status change requires --revision from ideas status. Nothing was changed."))?)?,
                 None => svc.idea_status(&id)?,
@@ -461,7 +475,6 @@ pub(super) fn execute(
         },
         Cmd::Changes { action } => match action {
             ChangesCmd::Show => json!({"changes": svc.state(false)?["changes"]}),
-            ChangesCmd::Read { token } => svc.mark_changes_read(&token)?,
         },
         Cmd::Settings { action } => {
             let mut result = if let SettingsCmd::Update {
@@ -472,7 +485,7 @@ pub(super) fn execute(
             {
                 if style.is_none() && hidden_modules.is_none() && language.is_none() {
                     return Err(VWatchError::new("invalid_arguments", "No preference was supplied. Nothing was changed.")
-                        .hint("Pass --language en or de, --style handover (Today), --style board (Projects), --style ideas or --style statistics, or --hidden-modules with comma-separated module IDs."));
+                        .hint("Pass --language en or de, --style handover (Discover), --style board (Projects), --style ideas or --style statistics, or --hidden-modules with comma-separated module IDs."));
                 }
                 let mut updates = Vec::new();
                 if let Some(language) = language {

@@ -40,7 +40,7 @@ Tests for transaction races live in `tests/concurrency.rs`, field-scoped recover
 
 Read these only when the task matches, not by default.
 
-- Changing context guards, replay, undo, read acknowledgement, task revisions, migration or history retention -> `persistence/transactions-and-history.md`
+- Changing context guards, replay, undo, the read baseline, task revisions, migration or history retention -> `persistence/transactions-and-history.md`
 - Changing business transitions or deciding what makes interpretation current -> `application.md`
 - Changing period statistics or document comparisons -> `application/statistics.md`
 - Changing a storage failure's service wording or recovery instructions -> `agent-interface/agent-facing-text.md`

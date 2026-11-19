@@ -6,11 +6,43 @@ const LONG_STANDING_DAYS: i64 = 7;
 
 const COMMITS_SINCE_LIMIT: usize = 150;
 
-/// A retained proposal as a one-line reminder; `vwatch proposals` has its full text,
-/// and sending only its id in the document it belongs to restores it.
-fn proposal_summary(proposal: Value) -> Value {
-    let p = without_effort(proposal);
-    json!({"id": p["id"], "scope": p["scope"], "kind": p["kind"], "category": p["category"], "title": p["item"]["title"], "first_seen": p["first_seen"]})
+/// The idea context lists a project's changes, and earlier proposals, from this many days.
+const IDEA_RECENT_DAYS: i64 = 30;
+const IDEA_EARLIER_DAYS: i64 = 90;
+
+/// Open ends that record intended product work; the rest is measured upkeep.
+const INTENT_OPEN_ENDS: &[&str] = &["todo", "plan", "other"];
+
+/// Keeps only the fields that carry a value, so the idea context stays short.
+fn present(value: Value) -> Value {
+    match value {
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .filter(|(_, v)| {
+                    !(v.is_null() || v == "" || v.as_array().is_some_and(Vec::is_empty))
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// A document as the status review sees it: current fields without the idea pass's proposals.
+fn text_of(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
+}
+
+fn status_view(kind: Kind, doc: &Value) -> Value {
+    let mut view = kind.current_view(doc);
+    if let Some(fields) = view.as_object_mut() {
+        for field in kind.proposal_fields() {
+            fields.remove(*field);
+        }
+    }
+    view
 }
 
 /// The items of a dated list (`date`, `title`) from `from` on.
@@ -153,11 +185,11 @@ impl VWatch {
             };
             json!({"days": ((self.clock)() - parse(&c.created_at)).num_days(), "commit_count": count, "commits": commits})
         });
-        // Ratings from every project show the owner's taste; replies only matter to their own project.
+        // The status review answers to this project's replies; taste belongs to the idea pass.
         let reactions = self.store.feedback()?;
         let feedback: Vec<Value> = reactions
             .iter()
-            .filter(|f| f.project_id.as_deref() == Some(id) || RATINGS.contains(&f.value.as_str()))
+            .filter(|f| f.project_id.as_deref() == Some(id) && kind_of(f) != "suggestion")
             .map(feedback_context)
             .collect();
         let mut facts_context = stored.data.clone();
@@ -167,28 +199,190 @@ impl VWatch {
         if let Some(code) = facts_context["code"].as_object_mut() {
             code.remove("largest_files");
         }
-        let item_persistence = match &card {
+        // Suggestions belong to the idea pass; the status review keeps its own items.
+        let item_persistence: Vec<Value> = match &card {
             Some(c) => self.card_persistence(id, &c.data, &reactions)?,
             None => Vec::new(),
-        };
+        }
+        .into_iter()
+        .filter(|row| row["kind"] != "suggestion")
+        .collect();
         let risk_streaks = self.project_streaks(id, Some(&stored))?;
         let next = format!("Study the repository read-only and write the card to a UTF-8 file. Save project {id} with card put, supplying --file with that file and --context-token with this context's token.{}", if card.is_some() {  " Use --merge only when sending changed top-level fields; send each changed list in full, where an unchanged or retained item can be just {\"id\": ...}." } else { " Send a complete card." });
         Ok(json!({
             "today": self.today().to_string(),
             "project": pick(&project_json(&project), &["id", "name", "path", "status", "status_note", "goal", "goal_due"]),
             "facts": extend(json!({"collected_at": stored.collected_at}), facts_context),
-            "new_fields": card.as_ref().map(|c| Kind::Card.missing_fields(&c.data)),
-            "previous_card": card.map(|c| json!({"version": c.version, "created_at": c.created_at, "card": Kind::Card.current_view(&c.data)})),
+            "new_fields": card.as_ref().map(|c| Kind::Card.missing_fields_of(&c.data, false)),
+            "previous_card": card.map(|c| json!({"version": c.version, "created_at": c.created_at, "card": status_view(Kind::Card, &c.data)})),
             "since_previous_card": since,
-            "retained_proposals":self.store.proposals()?.into_iter().filter(|p|p["scope"]==id && p["in_report"]==false).map(proposal_summary).collect::<Vec<_>>(),
             "risk_streaks": risk_streaks,
             "item_persistence": item_persistence,
             "feedback": feedback,
-            "feedback_summary": feedback_summary(&reactions),
-            "idea_states": self.idea_states(Some(id), false)?,
             "tasks": self.tasks(Some(id))?["tasks"],
             "warning_acknowledgements": self.warning_acknowledgements(id)?,
             "next": next,
+        }))
+    }
+
+    /// The idea pass's context: what each project is for and how it is used, the
+    /// current proposals and the owner's taste, without measured upkeep. Every write
+    /// scope has its own token, read consistently with the data.
+    pub fn ideas_context(&self) -> Result<Value> {
+        let scopes: Vec<Option<String>> = std::iter::once(None)
+            .chain(
+                self.store
+                    .projects()?
+                    .into_iter()
+                    .filter(|p| p.status != "archived")
+                    .map(|p| Some(p.id)),
+            )
+            .collect();
+        let tokens = || -> Result<Vec<String>> {
+            scopes
+                .iter()
+                .map(|scope| Ok(self.store.context_token(scope.as_deref())?))
+                .collect()
+        };
+        for _ in 0..3 {
+            let before = tokens()?;
+            let mut data = self.ideas_context_data()?;
+            if before == tokens()? {
+                data["report_language"] = json!(self.report_language()?);
+                data["portfolio_token"] = json!(before[0]);
+                for (scope, token) in scopes.iter().zip(&before).skip(1) {
+                    if let Some(row) = data["projects"].as_array_mut().and_then(|rows| {
+                        rows.iter_mut()
+                            .find(|row| row["id"].as_str() == scope.as_deref())
+                    }) {
+                        row["context_token"] = json!(token);
+                    }
+                }
+                return Ok(data);
+            }
+        }
+        Err(VWatchError::new(
+            "version_conflict",
+            "Projects changed while the idea context was read. Nothing was saved.",
+        )
+        .hint("Run `vwatch ideas context` again."))
+    }
+
+    fn ideas_context_data(&self) -> Result<Value> {
+        let reactions = self.store.feedback()?;
+        let proposals = self.store.proposals()?;
+        let since = (self.today() - chrono::Duration::days(IDEA_RECENT_DAYS)).to_string();
+        let reaction = |id: &Value| -> Value {
+            reactions
+                .iter()
+                .find(|f| Some(f.item_id.as_str()) == id.as_str() && RATINGS.contains(&f.value.as_str()))
+                .map_or(Value::Null, |f| present(json!({"value": f.value, "note": f.note, "snoozed_until": snoozed_until(f)})))
+        };
+        let first_seen = |id: &Value| -> Value {
+            proposals
+                .iter()
+                .find(|p| p["id"] == *id)
+                .map_or(Value::Null, |p| p["first_seen"].clone())
+        };
+        let mut rows = Vec::new();
+        for p in self
+            .store
+            .projects()?
+            .into_iter()
+            .filter(|p| p.status != "archived")
+        {
+            let card = self.store.latest_card(&p.id)?;
+            let mut row = present(json!({
+                "id": p.id, "name": p.name, "status": p.status, "status_note": p.status_note,
+                "goal": p.goal, "goal_due": p.goal_due, "path": p.path,
+            }));
+            if let Some(card) = card {
+                let c = Kind::Card.current_view(&card.data);
+                let suggestions: Vec<Value> = c["suggestions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|s| {
+                        present(extend(
+                            pick(s, &["id", "category", "type", "title", "why"]),
+                            json!({"first_seen": first_seen(&s["id"]), "owner_reaction": reaction(&s["id"])}),
+                        ))
+                    })
+                    .collect();
+                row["card"] = present(json!({
+                    "one_liner": c["one_liner"], "phase": c["phase"], "headline": c["headline"],
+                    "personality": c["personality"],
+                    "features": c["features"],
+                    "usage": present(pick(&c["usage"], &["summary", "last_used"])),
+                    "vision": c["vision"]["statement"],
+                    "decisions": c["decisions"],
+                    "intended_work": c["open_ends"].as_array().into_iter().flatten()
+                        .filter(|o| o["kind"].as_str().is_some_and(|k| INTENT_OPEN_ENDS.contains(&k)))
+                        .map(|o| o["title"].clone()).collect::<Vec<_>>(),
+                    "recent_changes": c["recent_changes"].as_array().into_iter().flatten()
+                        .filter(|i| i["date"].as_str().is_some_and(|d| d >= since.as_str()))
+                        .map(|i| json!(format!("{}: {}", text_of(&i["date"]), text_of(&i["title"])))).collect::<Vec<_>>(),
+                    "cross_project_hints": c["cross_project_hints"],
+                    "suggestions": suggestions,
+                }));
+            }
+            rows.push(row);
+        }
+        let earlier = (self.today() - chrono::Duration::days(IDEA_EARLIER_DAYS)).to_string();
+        // The owner's implementation decisions, as "status: title" lines.
+        let idea_states: Vec<Value> = self
+            .idea_states(None, false)?
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(id, state)| {
+                let title = proposals
+                    .iter()
+                    .find(|p| p["id"] == id.as_str())
+                    .map(|p| p["item"]["title"].clone())
+                    .or_else(|| state["task"]["source_snapshot"].get("title").cloned())
+                    .unwrap_or_else(|| json!(id));
+                let status = if state["archived"] == true {
+                    "archived"
+                } else {
+                    state["status"].as_str().unwrap_or("open")
+                };
+                json!(format!("{status}: {}", text_of(&title)))
+            })
+            .collect();
+        let brief = self.store.latest_portfolio_content()?;
+        let unchecked = self.unchecked_ideas(brief.as_ref().map(|b| &b.data))?;
+        let current = brief
+            .as_ref()
+            .map(|b| Kind::Portfolio.current_view(&b.data));
+        let with_reactions = |list: &str| -> Vec<Value> {
+            current
+                .as_ref()
+                .and_then(|b| b[list].as_array())
+                .into_iter()
+                .flatten()
+                .map(|item| present(extend(pick(item, &["id", "title", "why", "pitch", "because", "projects"]), json!({"first_seen": first_seen(&item["id"]), "owner_reaction": reaction(&item["id"])}))))
+                .collect()
+        };
+        Ok(json!({
+            "today": self.today().to_string(),
+            "projects": rows,
+            "portfolio": {
+                "synergies": with_reactions("synergies"),
+                "new_apps": with_reactions("new_apps"),
+                "idea_checks": current.as_ref().map_or(Value::Array(Vec::new()), |b| b["idea_checks"].clone()),
+            },
+            "owner_ideas": self.store.ideas()?.iter().map(|i| extend(idea_json(i), json!({"checked": !unchecked.contains(&i.id)}))).collect::<Vec<_>>(),
+            "ratings": reactions.iter().filter(|f| RATINGS.contains(&f.value.as_str()) && kind_of(f) != "question").map(|f| {
+                let item = f.item.clone().unwrap_or_default();
+                present(json!({"item_id": f.item_id, "project": f.project_id, "kind": kind_of(f), "title": f.title, "why": item["why"].as_str().or(item["pitch"].as_str()), "value": f.value, "note": f.note, "snoozed_until": snoozed_until(f), "at": f.at}))
+            }).collect::<Vec<_>>(),
+            "rating_summary": feedback_summary(&reactions),
+            "idea_states": idea_states,
+            "earlier_proposals": proposals.iter()
+                .filter(|p| p["in_report"] == false && p["first_seen"].as_str().is_some_and(|at| at >= earlier.as_str()))
+                .map(|p| json!(format!("{} {}: {}", text_of(&p["id"]), text_of(&p["scope"]), text_of(&p["item"]["title"])))).collect::<Vec<_>>(),
+            "next": "Find ideas as the idea guide describes. Save synergies, new_apps and idea_checks first with ideas put --portfolio and portfolio_token, then each changed project's suggestions with ideas put --project and that project's context_token. A project save changes portfolio_token; the other project tokens stay valid.",
         }))
     }
 
@@ -259,8 +453,6 @@ impl VWatch {
                         "open_ends": picked("open_ends", &["kind", "title", "age_days"]),
                         "health_notes": c["health_notes"],
                         "decisions": c["decisions"],
-                        "suggestions": picked("suggestions", &["id", "category", "title"]),
-                        "cross_project_hints": c["cross_project_hints"],
                         "recent_changes": dated_since(&c["recent_changes"], &week_from),
                         "milestones": dated_since(&c["milestones"], &week_from),
                     });
@@ -274,8 +466,6 @@ impl VWatch {
                     "open_ends": picked("open_ends", &["kind", "title", "detail", "source", "age_days"]),
                     "health_notes": c["health_notes"],
                     "decisions": c["decisions"],
-                    "suggestions": picked("suggestions", &["id", "category", "type", "title", "why", "evidence", "done_when"]),
-                    "cross_project_hints": c["cross_project_hints"],
                     "usage": c["usage"],
                     "recent_changes": dated_since(&c["recent_changes"], &week_from),
                     "milestones": dated_since(&c["milestones"], &week_from),
@@ -301,6 +491,7 @@ impl VWatch {
             // The card above already shows each item's text; an ID identifies it.
             let long_standing: Vec<Value> = persistence
                 .into_iter()
+                .filter(|row| row["kind"] != "suggestion")
                 .filter(|row| row["days"].as_i64().unwrap_or(0) >= LONG_STANDING_DAYS)
                 .map(|mut row| {
                     if let Some(fields) = row.as_object_mut() {
@@ -346,23 +537,26 @@ impl VWatch {
                 "next": "Use these details while preparing the brief from the full portfolio context, then save it with portfolio put, supplying --file and --context-token.",
             }));
         }
-        let unchecked = self.unchecked_ideas(previous.as_ref().map(|p| &p.data))?;
         Ok(json!({
             "today": self.today().to_string(),
             "review_week": {"week": week, "from": from.to_string(), "to": to.to_string(), "due": !reviewed},
-            "owner_ideas": self.store.ideas()?.iter().map(|i| extend(idea_json(i), json!({"checked": !unchecked.contains(&i.id)}))).collect::<Vec<_>>(),
-            "retained_proposals":self.store.proposals()?.into_iter().filter(|p|p["in_report"]==false && (p["scope"]=="@portfolio" || rows.iter().any(|r|r["id"]==p["scope"]))).map(proposal_summary).collect::<Vec<_>>(),
-            "brief_persistence": self.brief_persistence(previous.as_ref(), &reactions)?,
+            "brief_persistence": status_items(self.brief_persistence(previous.as_ref(), &reactions)?),
             "owner_response": self.owner_response(&reactions, &open_questions),
             "projects": rows,
-            "new_fields": previous.as_ref().map(|p| Kind::Portfolio.missing_fields(&p.data)),
-            "previous_portfolio": previous.map(|p| json!({"version": p.version, "created_at": p.created_at, "portfolio": Kind::Portfolio.current_view(&p.data)})),
+            "new_fields": previous.as_ref().map(|p| Kind::Portfolio.missing_fields_of(&p.data, false)),
+            "previous_portfolio": previous.map(|p| json!({"version": p.version, "created_at": p.created_at, "portfolio": status_view(Kind::Portfolio, &p.data)})),
             "owner_last_opened": self.store.pref("last_visit")?,
-            "feedback": reactions.iter().map(feedback_context).collect::<Vec<_>>(),
-            "feedback_summary": feedback_summary(&reactions),
-            "idea_states": self.idea_states(None, false)?,
+            "feedback": reactions.iter().filter(|f| matches!(kind_of(f), "question" | "verdict")).map(feedback_context).collect::<Vec<_>>(),
             "tasks": tasks,
             "next": "Prepare the brief from this context and save the document to a UTF-8 file. Use portfolio put with --file for that file and --context-token for this context's token.",
         }))
     }
+}
+
+/// The brief's persistence rows without its proposals, which the idea pass owns.
+fn status_items(mut persistence: Value) -> Value {
+    if let Some(items) = persistence["items"].as_array_mut() {
+        items.retain(|row| row["kind"] == "verdict");
+    }
+    persistence
 }

@@ -143,15 +143,10 @@ const CARD_LISTS: &[(&str, &str)] = &[
     ("open_ends", "open_end"),
 ];
 const BRIEF_LISTS: &[(&str, &str)] = &[
-    ("focus", "focus"),
-    ("patterns", "pattern"),
     ("synergies", "synergy"),
     ("new_apps", "new_app"),
     ("park_or_revive", "verdict"),
 ];
-
-/// Focus items taken out of the brief unfinished stay visible this long.
-const DROPPED_FOCUS_DAYS: i64 = 14;
 
 #[derive(Clone)]
 pub(crate) struct Seen {
@@ -385,46 +380,18 @@ impl VWatch {
         Ok(self.persistence_rows(&seen, card, CARD_LISTS, reactions))
     }
 
-    /// Brief items with their age, and recent focus items that left the brief
-    /// without the owner marking them done.
+    /// Brief items with their age.
     pub(crate) fn brief_persistence(
         &self,
         brief: Option<&StoredPortfolio>,
         reactions: &[Feedback],
     ) -> Result<Value> {
         let Some(brief) = brief else {
-            return Ok(json!({"items": [], "dropped_focus": []}));
+            return Ok(json!({"items": []}));
         };
         let seen = self.item_index(None)?;
         let items = self.persistence_rows(&seen, &brief.data, BRIEF_LISTS, reactions);
-        let current_focus = brief.data["focus"]
-            .as_array()
-            .map_or(&[][..], Vec::as_slice);
-        let mut dropped: Vec<(&String, Value)> = seen
-            .values()
-            .filter(|s| {
-                s.kind == "focus" && !current_focus.iter().any(|item| item["id"] == s.item["id"])
-            })
-            .filter(|s| self.days_since(&s.last) <= DROPPED_FOCUS_DAYS)
-            .filter(|s| {
-                !reactions
-                    .iter()
-                    .any(|f| Some(f.item_id.as_str()) == s.item["id"].as_str() && f.value == "done")
-            })
-            .map(|s| {
-                (
-                    &s.last,
-                    json!({
-                        "id": s.item["id"], "title": s.item["title"], "project": s.item["project"],
-                        "first_seen": s.first, "last_seen": s.last, "briefs": s.versions,
-                    }),
-                )
-            })
-            .collect();
-        dropped.sort_by(|a, b| b.0.cmp(a.0));
-        Ok(
-            json!({"items": items, "dropped_focus": dropped.into_iter().map(|(_, v)| v).collect::<Vec<_>>()}),
-        )
+        Ok(json!({"items": items}))
     }
 
     /// Measured risks of a project with how long they have lasted.

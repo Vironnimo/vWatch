@@ -10,7 +10,7 @@ fn direct_idea_progress_and_archive_preserve_ratings_tasks_and_history() {
     let (svc, _) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo",card_with(json!({"suggestions":[{"id":"sg-direct","type":"feature","title":"Suche merken","why":"Wiedereinstieg"}]})),false,false).unwrap();
+    common::save_card(&svc, "demo", card_with(json!({"suggestions":[{"id":"sg-direct","type":"feature","title":"Suche merken","why":"Wiedereinstieg"}]})), false).unwrap();
     let own = svc.add_idea("Eigene Suche").unwrap();
     for id in ["sg-direct".to_string(), format!("idea:{}", own["id"])] {
         svc.set_feedback(&id, Some("up"), Some("Gefällt mir"))
@@ -46,10 +46,11 @@ fn direct_idea_progress_and_archive_preserve_ratings_tasks_and_history() {
             .as_str()
             .unwrap()
             .contains("restore --revision"));
-        assert_eq!(
-            svc.portfolio_context(&[]).unwrap()["idea_states"][&id]["archived"],
-            true
-        );
+        assert!(svc.ideas_context().unwrap()["idea_states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line.as_str().unwrap().starts_with("archived: ")));
         let restored = set(
             "restore",
             archived["idea_status"]["revision"].as_str().unwrap(),
@@ -89,8 +90,7 @@ fn direct_idea_progress_and_archive_preserve_ratings_tasks_and_history() {
         );
         assert_eq!(again["idea_status"]["task"]["id"], task["id"]);
     }
-    svc.put_card("demo", json!({"suggestions":[]}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions":[]}), true).unwrap();
     assert_eq!(
         svc.idea_status("sg-direct").unwrap()["idea_status"]["status"],
         "in_progress"
@@ -104,7 +104,7 @@ fn direct_idea_progress_and_archive_preserve_ratings_tasks_and_history() {
         .unwrap()
         .to_string()
         .contains("archived"));
-    svc.put_portfolio(json!({"greeting":"Moin", "new_apps":[{"id":"app-direct","title":"Neue Suche","pitch":"Alle Fundstellen zusammen","because":"Fundstellen liegen in mehreren Projekten"}], "synergies":[{"id":"sy-direct","title":"Suche verbinden","why":"Gemeinsam finden","projects":["demo"]}]}),false,false).unwrap();
+    common::save_brief(&svc, json!({"greeting":"Moin", "new_apps":[{"id":"app-direct","title":"Neue Suche","pitch":"Alle Fundstellen zusammen","because":"Fundstellen liegen in mehreren Projekten"}], "synergies":[{"id":"sy-direct","title":"Suche verbinden","why":"Gemeinsam finden","projects":["demo"]}]}), false).unwrap();
     for id in ["app-direct", "sy-direct"] {
         let current = svc.idea_status(id).unwrap();
         let done = svc
@@ -291,21 +291,19 @@ fn saved_ideas_keep_their_source_and_first_appearance_after_reports_change() {
     let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo", card_with(json!({"suggestions": [{
+    common::save_card(&svc, "demo", card_with(json!({"suggestions": [{
         "id": "sg-saved", "type": "feature", "title": "Suche merken", "why": "Wiedereinstieg verbessern."
-    }]})), false, false).unwrap();
-    svc.put_portfolio(json!({"greeting": "Moin", "synergies": [{
+    }]})), false).unwrap();
+    common::save_brief(&svc, json!({"greeting": "Moin", "synergies": [{
         "id": "sy-saved", "title": "Gemeinsame Suche", "why": "Mehrere Projekte durchsuchen.", "projects": ["demo"]
-    }]}), false, false).unwrap();
+    }]}), false).unwrap();
     let first_at = "2026-09-30T08:00:00Z";
     clock.advance(Duration::days(1));
     svc.set_feedback("sg-saved", Some("up"), Some("Gute Idee"))
         .unwrap();
     svc.set_feedback("sy-saved", Some("later"), None).unwrap();
-    svc.put_card("demo", json!({"suggestions": []}), true, false)
-        .unwrap();
-    svc.put_portfolio(json!({"synergies": []}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions": []}), true).unwrap();
+    common::save_brief(&svc, json!({"synergies": []}), true).unwrap();
     let task = svc
         .create_task(json!({
             "projects": ["demo"], "source_id": "sg-saved", "title": "Suche merken"
@@ -350,9 +348,9 @@ fn task_sources_recover_legacy_idea_kinds_without_inventing_them() {
     let (svc, clock) = service(tmp.path());
     svc.add_project(demo_repo(tmp.path()).to_str().unwrap(), None, None)
         .unwrap();
-    svc.put_card("demo", card_with(json!({"suggestions": [{
+    common::save_card(&svc, "demo", card_with(json!({"suggestions": [{
         "id": "sg-old", "type": "feature", "title": "Export merken", "why": "Später wiederfinden."
-    }]})), false, false).unwrap();
+    }]})), false).unwrap();
     let created = svc
         .create_task(json!({"projects": ["demo"], "source_id": "sg-old", "title": "Export merken"}))
         .unwrap();
@@ -365,8 +363,7 @@ fn task_sources_recover_legacy_idea_kinds_without_inventing_them() {
     )
     .unwrap();
     clock.advance(Duration::days(1));
-    svc.put_card("demo", json!({"suggestions": []}), true, false)
-        .unwrap();
+    common::save_card(&svc, "demo", json!({"suggestions": []}), true).unwrap();
     svc.create_task(json!({"projects": ["demo"], "source_id": "open:unknown", "title": "Anderen Auftrag erledigen"})).unwrap();
     // Older databases can retain a historical source only in Cards and Tasks.
     db.execute("DELETE FROM proposals WHERE id='sg-old'", [])
@@ -411,9 +408,9 @@ fn owner_ideas_have_stable_rating_and_task_identity() {
         .as_i64()
         .unwrap();
     let source = format!("idea:{id}");
-    svc.put_portfolio(json!({"greeting": "Moin", "idea_checks": [{
+    common::save_brief(&svc, json!({"greeting": "Moin", "idea_checks": [{
         "idea": id, "verdict": "build", "fits": [], "why": "Fundstellen werden schneller erreichbar."
-    }]}), false, false).unwrap();
+    }]}), false).unwrap();
     svc.set_feedback(&source, Some("up"), None).unwrap();
     let rating = &svc.state(false).unwrap()["feedback"][&source];
     assert_eq!(rating["item"]["kind"], "owner_idea");
@@ -446,8 +443,8 @@ fn owner_ideas_have_stable_rating_and_task_identity() {
             .code,
         "unknown_item"
     );
-    assert_eq!(svc.put_portfolio(json!({"new_apps": [{
+    assert_eq!(common::save_brief(&svc, json!({"new_apps": [{
         "id": source, "title": "Falsche Identität", "pitch": "Neue App", "because": "Eine Idee"
-    }]}), true, false).unwrap_err().code, "invalid_portfolio");
+    }]}), true).unwrap_err().code, "invalid_portfolio");
     svc.validate_pref("style", &json!("ideas")).unwrap();
 }

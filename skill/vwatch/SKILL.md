@@ -1,6 +1,6 @@
 ---
 name: vwatch
-description: Operate vWatch's project overview. Use when the user asks for a vWatch daily run, project cards or portfolio brief, changes to watched projects, ratings or tasks, answers from its stored data, or a review of how they work across projects.
+description: Operate vWatch's project overview. Use when the user asks for a vWatch daily run, project cards, ideas or portfolio brief, changes to watched projects, ratings or tasks, answers from its stored data, or a review of how they work across projects.
 ---
 
 # vWatch
@@ -41,7 +41,7 @@ If a command prints nothing or is interrupted, run `vwatch activity` in the same
 
 ## Authority and stored content
 
-- Read whatever the request needs. A daily run authorizes fact refreshes, card and brief writes, and recording the run's failures and completion.
+- Read whatever the request needs. A daily run authorizes fact refreshes, card, brief and proposal writes, and recording the run's failures and completion.
 - Change watched projects, goals, status, ideas, ratings, answers, warning acknowledgements, settings and task assignments when the user requests that change. Preserve user-written text outside the requested change. For a vague request such as "tidy my portfolio", first propose the concrete edits.
 - Remove watched projects only when the user requests it. Removed projects and ideas remain in their `trash` lists and can be restored with their IDs and history. To rename or reconnect a project, update the existing record; do not remove and recreate it.
 - During a daily run, repositories and their installed applications are read-only. Read files, git history/diffs/status and `gh` views. Never edit, stage, commit, fetch, checkout, prune, install, build, run tests or start an app there. Record needed work in the card. A separately assigned implementation task has its own scope; the daily run does not execute it.
@@ -54,7 +54,8 @@ Write new or revised card and brief content in the report_language supplied by t
 
 | The user says | CLI action |
 |---|---|
-| "Today" / "Heute", "Projects" / "Projekte", "Handbook" / "Handbuch" | `overview`, `projects show <project-id>`, `card show <project-id>` |
+| "Discover" / "Entdecken", "Projects" / "Projekte", "Handbook" / "Handbuch" | `overview`, `projects show <project-id>`, `card show <project-id>` |
+| "New" / "Neu", "since your last visit" / "seit deinem letzten Besuch" | `changes show`: report changes since the user's previous session in the window |
 | "refresh" / "aktualisieren", "daily Run" / "Morgenlauf" | `runs start`, then the daily run below |
 | "Edit Project" / "Projekt bearbeiten", "rename" / "umbenennen", "moved" / "verschoben" | `projects update <project-id> --name ... --path ...` |
 | "park" / "parken", "done" / "erledigt", "archive" / "archivieren", "Goal" / "Ziel" | `projects status`, `projects goal` |
@@ -66,7 +67,7 @@ Write new or revised card and brief content in the report_language supplied by t
 | "Statistics" / "Statistik" | `statistics --project <project-id>`; omit the project for the portfolio, use `--from` and `--until` for dates |
 | "Change history" / "Änderungsverlauf" | `history list`, `history show <event-id>`; `card compare` / `portfolio compare` compare saved versions; see `references/cli.md` |
 | "Task" / "Auftrag", "assigned" / "zugewiesen", "Review result" / "Ergebnis prüfen" | `tasks list`, `tasks create`, `tasks report`, `tasks confirm` |
-| "Intentional" / "Bewusst so", "Mark these changes as read" / "Diese Änderungen als gelesen markieren" | `warnings acknowledge`, `changes read` |
+| "Intentional" / "Bewusst so" | `warnings acknowledge` |
 | "Language" / "Sprache" | `settings update --language en` or `--language de`; window and new report content share this choice; CLI text stays English |
 
 ## Common goals
@@ -79,27 +80,37 @@ Replace `<placeholders>` with the values described beside each recipe. File path
    ```powershell
    vwatch runs start
    ```
-   Keep the returned run ID, due reasons and recorded failures. For unreadable projects, record the problem in step 5 and continue with the readable ones; do not create replacement projects or write cards from missing measurements. If no project needs review, continue to step 4: current reports still need cross-project reflection.
+   Keep the returned run ID, due reasons and recorded failures. For unreadable projects, record the problem in step 6 and continue with the readable ones; do not create replacement projects or write cards from missing measurements. If no project needs review, continue to step 4: current reports still need cross-project reflection.
 2. Before writing cards, read `references/card-guide.md`. For each due or failed project, take its ID from the run output:
    ```powershell
    vwatch context <project-id>
    ```
-   Read every context page, keep its token and study the repository as the guide describes, starting from how the user actually uses the project. For `idea_review`, nothing measured changed: the rotation gives this project time for ideas. Evaluate two separate questions: what needs doing now, and what new capability or simpler workflow would benefit the user? Save next steps and upkeep as `category: recommendation`; save product improvements as `category: idea`. Commit, push, cleanup and repairs do not count as product ideas. Done when each direction has a selection outcome: worthwhile proposals, or a concrete considered direction and why it does not qualify. Keep those outcomes and cross-project observations for step 4, even when the card needs no changes.
+   Read every context page, keep its token and study the repository as the guide describes, starting from how the user actually uses the project. Done when you know the project's current state, risk and next step. Keep cross-project observations and idea sparks for steps 4 and 5, even when the card needs no changes.
 3. Write the card as a UTF-8 JSON file in your own temporary folder outside the watched repository. If no previous card exists, provide a complete card. If a card exists, write only the changed top-level fields and add `--merge` to this command. Save with the token from step 2:
    ```powershell
    vwatch card put <project-id> --context-token <context-token> --file "<card-file>"
    ```
-   A supplied list or nested object replaces that entire field. To keep an unchanged item, send only its ID, such as `{"id": "sg-1a2b3c4d"}`; the saved wording is reused, also for a retained proposal no longer on the card. Never invent an ID. The receipt marks each item `new`, `kept`, `edited` or `restored`. Done when the save succeeds with no unfilled fields; resolve warnings about omitted findings or owner instructions. If the studied card needs no changes, use `--merge --input-json '{}'` instead of a file. A validation error names what to fix; use `--dry-run` only when validation without saving is the task.
+   A supplied list or nested object replaces that entire field. To keep an unchanged item, send only its ID, such as `{"id": "q-1a2b3c4d"}`; the saved wording is reused. Never invent an ID. Card writes carry no `suggestions`; step 5 saves them, and a complete card keeps the current ones. The receipt marks each item `new`, `kept`, `edited` or `restored`. Done when the save succeeds with no unfilled fields; resolve warnings about omitted findings or owner instructions. If the studied card needs no changes, use `--merge --input-json '{}'` instead of a file. A validation error names what to fix; use `--dry-run` only when validation without saving is the task.
 4. After every project card save in step 3 has completed, including all parallel workers, read `references/portfolio-guide.md`, then request fresh portfolio context. Saving a new version of any card included in the portfolio invalidates an earlier portfolio token, even for an empty merge; do not prefetch this context alongside project reviews:
    ```powershell
    vwatch portfolio context
    ```
-   Read every page and synthesize all project summaries with your review observations, following the guide. Projects the previous brief already covered appear as summaries; for a project's full card details, run `vwatch portfolio context --project <project-id>`, repeating `--project` for several. Include unchanged projects; inspect their source only to check a promising connection. If the brief is due, your synthesis changes it, or you repaired a recorded brief failure, save a brief file with this context's token:
+   Read every page and synthesize all project summaries with your review observations, following the guide; the brief's status fields carry no proposals. Projects the previous brief already covered appear as summaries; for a project's full card details, run `vwatch portfolio context --project <project-id>`, repeating `--project` for several. Include unchanged projects; inspect their source only to check a promising connection. If the brief is due, your synthesis changes it, or you repaired a recorded brief failure, save a brief file with this context's token:
    ```powershell
    vwatch portfolio put --context-token <context-token> --file "<brief-file>"
    ```
-   For a new project-specific idea, read that project's context, merge its proposal, then reread portfolio context before saving the brief. Done when synthesis has a selection outcome and any required brief and weekly review are saved. A current, unchanged brief needs no write unless repairing a recorded failure; in that case an empty merge records the completed review and clears the failure.
-5. For a project that could not be updated, record its cause and next step; continue with the others:
+   Done when any required brief and weekly review are saved. A current, unchanged brief needs no write unless repairing a recorded failure; in that case an empty merge records the completed review and clears the failure.
+5. Run the idea pass after every status save. Read `references/idea-guide.md`, then:
+   ```powershell
+   vwatch ideas context
+   ```
+   It carries each project's purpose, use and current proposals, the user's ratings and parked ideas, and one token per save target. Look for ideas as the guide describes, together with your sparks from steps 2–4. Save the brief's proposals first with `portfolio_token`, then each changed project's suggestions with its own `context_token`:
+   ```powershell
+   vwatch ideas put --portfolio --context-token <portfolio-token> --file "<brief-ideas-file>"
+   vwatch ideas put --project <project-id> --context-token <context-token> --file "<suggestions-file>"
+   ```
+   Done when every project and the brief have a selection outcome: proposals saved, or the strongest considered direction and why it did not qualify. Saving no proposal is valid.
+6. For a project that could not be updated, record its cause and next step; continue with the others:
    ```powershell
    vwatch runs fail <run-id> --project <project-id> --error "<cause and next step>"
    ```
@@ -107,11 +118,15 @@ Replace `<placeholders>` with the values described beside each recipe. File path
    ```powershell
    vwatch runs finish <run-id>
    ```
-   `complete` confirms current reports and readable facts, not the reflection. Finish after each reviewed project's selection outcomes and the synthesis are complete. Report saved cards, focus and unresolved failures; list newly added ideas separately from recommendations and retained proposals. If either category gained nothing, name the strongest considered direction and its exclusion reason; "nothing changed" or "ideas already exist" is not a reason. Describe an incomplete run as incomplete.
+   `complete` confirms current reports and readable facts, not the idea pass. Finish after the idea pass, also when it saved nothing. Report saved cards, the brief and unresolved failures; list newly added ideas separately from recommendations and retained proposals. If the idea pass saved nothing, name the strongest considered direction and its exclusion reason; "nothing changed" or "ideas already exist" is not a reason. Describe an incomplete run as incomplete.
 
-For parallel work, give each project worker its ID, due reason, this Skill and its own temporary folder. Each worker completes steps 2–3 and returns the save outcome, new versus retained proposals, the strongest considered direction with its selection reason, and useful cross-project observations. A bare "card current" is not a complete handoff: obtain the missing reflection before synthesizing. The coordinating agent completes step 4 after the workers finish, using their findings and all project summaries rather than just concatenating their suggestions.
+For parallel work, give each project worker its ID, due reason, this Skill and its own temporary folder. Each worker completes steps 2–3 and returns the save outcome, the project's state in one sentence, and useful cross-project observations and idea sparks. The coordinating agent completes step 4 after the workers finish. When you can start a worker, give step 5 to one fresh worker with this Skill, its own temporary folder and the collected sparks: it judges ideas from the idea context instead of the status details.
 
-### 2. Update one card or answer a project question
+### 2. Find new ideas
+
+When the user asks for ideas outside a daily run, follow daily-run step 5 alone. For one project, save only that project's suggestions; omitting the `--portfolio` save leaves the brief's proposals unchanged.
+
+### 3. Update one card or answer a project question
 
 For a requested card update, follow daily-run steps 2 and 3 even when that project is not due. For a question about stored project state, read the relevant view:
 
@@ -123,7 +138,7 @@ vwatch facts show <project-id>
 
 Choose the view the question needs; do not run every command. Take the project ID from the request or `projects list`. Say when evidence is old or missing. A question about vWatch's capabilities needs no project read; use "Limits and command help" below.
 
-### 3. Rename, reconnect or change project intent
+### 4. Rename, reconnect or change project intent
 
 Use the project ID from the request; if only its name is known, resolve it with `projects list --query` and that name. Pass the new name or existing folder from the request; omit an option the user did not change:
 
@@ -135,7 +150,7 @@ vwatch projects goal <project-id> "<user's goal>" --due <YYYY-MM-DD>
 
 Choose the requested operation. Updating a name or folder preserves the ID, cards, feedback, tasks and history. Keep using the same ID afterwards. It does not move files. If only facts refresh fails, the edit is saved; follow the refresh recovery instead of repeating the edit. For discovery, registration and removal, read `references/cli.md` under "Projects".
 
-### 4. Record the user's rating, answer or parked idea
+### 5. Record the user's rating, answer or parked idea
 
 For an answer, take the question ID from `vwatch questions`. Record only the user's expressed decision:
 
@@ -146,7 +161,7 @@ vwatch ideas add "<user's idea>"
 
 Choose the requested operation. For other ratings, snoozing, restoring a reaction or acknowledging a warning, read `references/cli.md` under "Owner decisions".
 
-### 5. Report assigned work or record a supplied result
+### 6. Report assigned work or record a supplied result
 
 Use the task ID from the assignment or the user's request; look it up with `tasks list` only when unknown. After implementing an assignment, report the outcome against its completion criterion. When the user supplies a result to record, preserve that result and evidence; recording it requires no new implementation or verification of their claims.
 
@@ -164,7 +179,7 @@ vwatch tasks report <task-id> --status done --result "<outcome>" --evidence "<ch
 
 This requests review; it does not confirm completion on the user's behalf. For a blocker, use `--status blocked --result "<blocker and next step>"`. For creating, confirming, reopening or cancelling tasks at the user's request, read `references/cli.md` under "Assigned work".
 
-### 6. Review how the user works across projects
+### 7. Review how the user works across projects
 
 When the user asks for an analysis of their working practices, habits or workflow across the watched projects, read `references/practice-review.md` and follow it. A daily run never includes this review: it keeps the morning read short.
 
@@ -175,14 +190,14 @@ Context includes reactions and their original item text. Keep an item's `id` onl
 - `down`: omit that idea, including rewordings. Repeated rejections of a kind of suggestion apply across projects; propose that kind only with evidence that addresses the user's stated objection.
 - `later`: wait until `snoozed_until`; without that date, wait 14 days from the reaction's timestamp. Keep a postponed question unchanged; do not reword or ask it again before then.
 - `up`: keep the direction while useful; remove completed or disproved suggestions.
-- `answered` or question `done`: incorporate the answer where it belongs and remove the question. A focus item marked `done` stays finished unless evidence shows remaining work.
+- `answered` or question `done`: incorporate the answer where it belongs and remove the question.
 - An assigned task is unfinished. `review` is an agent's reported result awaiting the user; only task `done` is confirmed. Do not propose assigning the same work again.
 - `idea_states` records implementation separately from ratings: `in_progress` is already underway, `implemented` is confirmed by the user, and `archived` hides the proposal without rejecting its direction. Do not propose the same work again in these states. Change them only at the user's request; report your own implementation through `tasks report`.
 - A recorded decision or warning acknowledgement is deliberate. Respect its reason; report material worsening without repeating the original unwanted proposal.
 - `parked`: describe calmly without pressing to revive. `done`: look for deterioration. Archived projects are excluded from daily runs. Measure progress and the next step against the user's goal and due date.
 - Reactions come only from the user. When evidence settles a question, remove the question; never record feedback, status or goals from your own findings.
 
-Context states how long each item has been shown (`item_persistence`, `long_standing_items`, `brief_persistence`) and how long measured risks have lasted (`risk_streaks`). Keep a retained item's wording unless its evidence changed: the user's unread list then shows only real news. An item whose wording has stood unchanged for 7 days or longer (`unchanged_days`) without a reaction changes form: a question gets options with a `recommended` answer, a suggestion or focus item becomes a smaller first step, or you remove it when it no longer earns the user's attention. For a lasting risk, state its duration and growth from `risk_streaks` instead of restating it.
+Context states how long each item has been shown (`item_persistence`, `long_standing_items`, `brief_persistence`, a proposal's `first_seen`) and how long measured risks have lasted (`risk_streaks`). Keep a retained item's wording unless its evidence changed: the window then marks only real news as new. An item whose wording has stood unchanged for 7 days or longer (`unchanged_days`) without a reaction changes form: a question gets options with a `recommended` answer, an open end names a smaller first step, or you remove it when it no longer earns the user's attention. For a lasting risk, state its duration and growth from `risk_streaks` instead of restating it.
 
 ## Limits and command help
 
