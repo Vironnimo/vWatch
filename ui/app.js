@@ -2,7 +2,7 @@ import { errorText, tr, locale, setLanguage } from './i18n.js';
 import { handleFeedbackClick, handleFeedbackInput, handleFeedbackKey, handleRoundKey, renderRound, round } from './feedback.js';
 import { handleTaskClick, handleTaskPreviewClick, renderTaskPreview, taskPreviewKey } from './handoff.js';
 import { handleIdeaClick, handleIdeaInput, handleIdeaKey, ideaBucket, ideaCollection, ideaRound, renderIdeaRound, renderIdeas } from './ideas.js';
-import { blockAttention, handleAttentionClick, handleOverviewClick, handleWarningInput, markChangesRead, renderHandover, renderRunStatus } from './overview.js';
+import { feedWaiting, handleOverviewClick, handleWarningInput, renderHandover, renderRunStatus } from './overview.js';
 import { $, collapsedMods, esc, handleFoldToggle, minutesAgo } from './presentation.js';
 import { closeProject, handleProjectChange, handleProjectClick, handleProjectInput, handleProjectKey, renderBoard, renderProjectPage } from './projects.js';
 import { handleSearchClick, handleSearchKey, renderSearchLanguage } from './search.js';
@@ -52,7 +52,7 @@ function render() {
   const freshIdeas = ideaCollection().filter(e => ideaBucket(e) === 'new').length, ideasTab = $('.switch [data-style="ideas"]');
   if (ideasTab) ideasTab.innerHTML = tr("Ideas & recommendations{0}", freshIdeas ? ` <span class="nav-count" title="${tr("{0} new proposals awaiting your rating", freshIdeas)}">${freshIdeas}</span>` : '');
   const style = { board: renderBoard, ideas: renderIdeas, statistics: renderStatistics }[S.prefs.style] || renderHandover;
-  $('#view').innerHTML = !S.projects.length && (!S.prefs.style || S.prefs.style === 'handover') ? renderEmpty() + blockAttention() : style();
+  $('#view').innerHTML = !S.projects.length && (!S.prefs.style || S.prefs.style === 'handover') ? renderEmpty() + feedWaiting() : style();
   renderFoot();
   renderProjectPage();
   if (panelOpen) renderPanel(true);
@@ -214,12 +214,10 @@ document.addEventListener('click', async e => {
   const t = e.target;
   const nav = t.closest('[data-nav]');
   if (nav) { await setPref('style', nav.dataset.nav); window.scrollTo(0, 0); return; }
-  if (handleAttentionClick(e, t) || handleTaskPreviewClick(e, t)) return;
+  if (handleTaskPreviewClick(e, t)) return;
   if ($('#report-status').open && !t.closest('#report-status')) $('#report-status').open = false;
   if (handleIdeaClick(e, t)) return;
   if (handleFeedbackClick(e, t) || handleTaskClick(e, t) || handleOverviewClick(e, t)) return;
-  const read = t.closest('[data-changes-read]');
-  if (read) { markChangesRead(read.dataset.changesRead); return; }
   if (handleSearchClick(e, t) || handleProjectClick(e, t) || handleSettingsClick(e, t)) return;
   const sw = t.closest('.switch button');
   if (sw) { setPref('style', sw.dataset.style); window.scrollTo(0, 0); return; }

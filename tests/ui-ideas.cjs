@@ -475,3 +475,20 @@ test('unrated retained agent proposals stay visible and own idea edits retain dr
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(a.calls.find(c => c.command === 'undo').args.token, 'opaque idea receipt / v2');
 });
+
+test('the idea collection marks only proposals first seen after the previous session as new', async () => {
+  const a = await app(undefined, expose);
+  a.state.prefs.style = 'ideas';
+  a.state.projects[0].card.suggestions.push({ id: 's2', title: 'Older suggestion', why: 'Known before', type: 'feature' });
+  a.state.projects[0].suggestion_first_seen = { s1: '2026-10-06T12:00:00Z', s2: '2026-10-02T12:00:00Z' };
+  a.state.changes = { has_baseline: true, since: '2026-10-04T12:00:00Z', entries: [] };
+  await a.ui.load(false);
+  const entry = (html, id) => html.split(`data-idea-id="${id}"`)[1].split('data-idea-id=')[0];
+  let html = a.ui.renderIdeas();
+  assert.match(entry(html, 's1'), /class="pill new">neu</);
+  assert.doesNotMatch(entry(html, 's2'), /class="pill new">neu</);
+  // the very first start has no previous session, so nothing counts as new
+  a.state.changes = { has_baseline: false, since: '2026-10-04T12:00:00Z', entries: [] };
+  await a.ui.load(false);
+  assert.doesNotMatch(a.ui.renderIdeas(), /class="pill new">neu</);
+});

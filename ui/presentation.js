@@ -12,7 +12,7 @@ const VERDICT = localized(() => ({ park: [tr("park"), 'warn'], revive: [tr("revi
 // the owner intent that takes over a park/archive/revive verdict
 const VERDICT_STATUS = { park: 'parked', archive: 'archived', revive: 'active' };
 const MOD_TITLES = localized(() => ({
-  focus: tr("First today"), projects: tr("Your Projects"), waiting: tr("Waiting for you"), safety: tr("Safety"), recent: tr("What happened"),
+  projects: tr("Your Projects"), waiting: tr("Waiting for you"), safety: tr("Safety"), recent: tr("What happened"),
   across: tr("Across all Projects"), ideas: tr("Ideas"), pulse: tr("Pulse"), kpis: tr("At a glance"), cards: tr("Projects"),
 }));
 

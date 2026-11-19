@@ -240,8 +240,6 @@ function handleFeedbackClick(e, t) {
   if (ql) { const until = addDays(S.today, S.snooze_days || 7); react(ql.dataset.qlater, 'later', undefined, tr("Deferred until {0}.", fmtDate(until)), until); return true; }
   const ru = t.closest('[data-reply-undo]');
   if (ru) { react(ru.dataset.replyUndo, null); return true; }
-  const fd = t.closest('[data-focus-done]');
-  if (fd) { const id = fd.dataset.focusDone; react(id, reply(id) ? null : 'done', null); return true; }
   return false;
 }
 
@@ -278,4 +276,4 @@ function handleFeedbackKey(e) {
   return false;
 }
 
-export { closeRound, drafts, fbButtons, handleFeedbackClick, handleFeedbackInput, handleFeedbackKey, handleRoundKey, hiddenByRating, myNote, noteFor, noteForm, openQs, question, questionAge, rated, react, renderRound, reply, round, showRated, snoozeFor, snoozedUntil };
+export { addDays, closeRound, drafts, fbButtons, handleFeedbackClick, handleFeedbackInput, handleFeedbackKey, handleRoundKey, hiddenByRating, myNote, noteFor, noteForm, openQs, question, rated, react, renderRound, reply, round, showRated, snoozeFor, snoozedUntil };

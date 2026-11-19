@@ -11,7 +11,7 @@ let confirmRemove = null;
 
 // ---------- page ----------
 function renderFoot() {
-  const available = new Set(S.prefs.style === 'board' ? ['projects', 'tasks', 'recent', 'week', 'across', 'safety', 'night', 'space'] : S.prefs.style === 'handover' ? ['focus', 'changes'] : []);
+  const available = new Set(S.prefs.style === 'board' ? ['projects', 'tasks', 'recent', 'week', 'across', 'safety', 'night', 'space'] : []);
   const collapsed = [...collapsedMods()].filter(id => available.has(id));
   const ratedCount = Object.keys(S.feedback).filter(id => rated(id) === 'down' || rated(id) === 'later').length;
   const archived = S.projects.filter(p => p.status === 'archived');

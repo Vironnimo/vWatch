@@ -37,7 +37,6 @@ test('saved history exposes older pages and escaped before/after comparisons wit
   assert.match(html, /data-history-more="12"/); assert.match(html, /data-history-event="12"/);
   assert.match(html, /stats-version-from/); assert.match(html, /Vorher/); assert.match(html, /Nachher/);
   assert.match(html, /&lt;img/); assert.doesNotMatch(html, /<script>|<img src=x>/);
-  assert.equal(a.calls.filter(c => c.command === 'mark_changes_read').length, 0);
 });
 
 test('a stale statistics response cannot replace a newer selected query', async () => {

@@ -27,7 +27,7 @@ function ideaCard(s, projects, projectId, kind, options = {}) {
   const missingProjects = (projects || []).filter(id => !byId(id));
   const action = S.idea_states?.[s.id]?.archived ? '' : finished ? `<span class="task-status" data-status="${esc(task.status)}">${esc(TASK_STATUS[task.status])} · #${task.id}</span>` : !task && missingProjects.length ? ideaProjectRecovery(missingProjects) : taskBtn(s.id || s.title, { projects: task ? task.projects : projectId ? [projectId] : (projects || []), title: s.title, why: s.why || s.pitch, evidence: s.evidence, done_when: s.done_when }, assigned ? task : null);
   const taskDetails = options.collection && task ? `<details class="idea-assignment" ${foldAttrs(`idea-task:${s.id}:${task.id}`)}><summary class="more">${task.status === 'review' ? tr("Review result") : task.status === 'blocked' ? tr("View blocker") : tr("View Task")}</summary>${trackedTask(task, true)}</details>` : '';
-  return `<div class="idea${ideaHighlight === s.id ? ' search-hit' : ''}" data-idea-id="${esc(s.id)}" tabindex="-1">${kind ? `<div class="kind">${esc(kind)}${options.retained ? ` ${tr("· retained from an earlier report")}` : ''}</div>` : ''}<div class="h"><div class="t">${s.severity ? `<span class="sev-${esc(s.severity)}">●</span> ` : ''}${esc(s.title)}</div></div>
+  return `<div class="idea${ideaHighlight === s.id ? ' search-hit' : ''}" data-idea-id="${esc(s.id)}" tabindex="-1">${kind ? `<div class="kind">${esc(kind)}${options.retained ? ` ${tr("· retained from an earlier report")}` : ''}</div>` : ''}<div class="h"><div class="t">${s.severity ? `<span class="sev-${esc(s.severity)}">●</span> ` : ''}${esc(s.title)}</div>${options.collection && newSinceVisit(firstSeen) ? `<span class="pill new">${tr("new\u0004since the last visit")}</span>` : ''}</div>
     ${returned && !task ? `<div class="idea-returned">${tr("Back again · deferred until {0}", fmtDate(snoozedUntil(S.feedback[s.id])))}</div>` : ''}
     <div class="why">${esc(s.why || s.pitch)}</div>
     ${s.because ? `<div class="why"><b>${tr("Because:")}</b> ${esc(s.because)}</div>` : ''}
@@ -38,6 +38,11 @@ function ideaCard(s, projects, projectId, kind, options = {}) {
 }
 
 
+// First proposed after the owner's previous session; without a baseline nothing counts as new.
+function newSinceVisit(firstSeen) {
+  const since = S.changes && S.changes.has_baseline ? Date.parse(S.changes.since) : NaN, at = Date.parse(firstSeen);
+  return Number.isFinite(since) && Number.isFinite(at) && at > since;
+}
 const ideaTime = at => Number.isFinite(Date.parse(at)) ? Date.parse(at) : -Infinity;
 const newestIdeas = items => [...items].sort((a, b) => ideaTime(b.firstSeen) - ideaTime(a.firstSeen));
 const IDEA_FILTERS = localized(() => ({ new: tr("New"), up: tr("Liked"), later: tr("Later"), assigned: tr("In progress"), done: tr("Implemented"), archived: tr("Archived"), down: tr("Rejected"), all: tr("All") }));
@@ -365,4 +370,4 @@ function handleIdeaKey(e) {
   return false;
 }
 
-export { PROPOSAL_CATEGORIES, closeIdeaRound, handleIdeaClick, handleIdeaInput, handleIdeaKey, ideaBucket, ideaCard, ideaCollection, ideaHighlight, ideaProjectRecovery, ideaRound, newestIdeas, openIdeaResult, proposalCategory, renderIdeaRound, renderIdeas, restoreIdeaProject };
+export { PROPOSAL_CATEGORIES, closeIdeaRound, handleIdeaClick, handleIdeaInput, handleIdeaKey, ideaBucket, ideaCard, ideaCollection, ideaHighlight, ideaProjectRecovery, ideaRound, newSinceVisit, newestIdeas, openIdeaResult, proposalCategory, renderIdeaRound, renderIdeas, restoreIdeaProject };
