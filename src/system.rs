@@ -32,6 +32,10 @@ const SKILL_FILES: &[(&str, &str)] = &[
         include_str!("../skill/vwatch/references/portfolio-guide.md"),
     ),
     (
+        "references/idea-guide.md",
+        include_str!("../skill/vwatch/references/idea-guide.md"),
+    ),
+    (
         "references/practice-review.md",
         include_str!("../skill/vwatch/references/practice-review.md"),
     ),
@@ -251,19 +255,22 @@ mod tests {
     fn embedded_skill_export_is_exact_idempotent_and_separate_from_data_home() {
         let scratch = tempfile::tempdir().unwrap();
         let exported = scratch.path().join("program/skill/vwatch");
-        assert_eq!(
-            SKILL_FILES
-                .iter()
-                .map(|(name, _)| *name)
-                .collect::<Vec<_>>(),
-            [
-                "SKILL.md",
-                "references/cli.md",
-                "references/card-guide.md",
-                "references/portfolio-guide.md",
-                "references/practice-review.md"
-            ]
-        );
+        // Every file of the source Skill is embedded; a new reference cannot be left out.
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("skill/vwatch");
+        let mut on_disk = vec!["SKILL.md".to_owned()];
+        for entry in std::fs::read_dir(source.join("references")).unwrap() {
+            on_disk.push(format!(
+                "references/{}",
+                entry.unwrap().file_name().to_string_lossy()
+            ));
+        }
+        let mut embedded: Vec<String> = SKILL_FILES
+            .iter()
+            .map(|(name, _)| (*name).to_owned())
+            .collect();
+        on_disk.sort();
+        embedded.sort();
+        assert_eq!(embedded, on_disk);
         export_skill_to(&exported).unwrap();
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         for (relative, content) in SKILL_FILES {
