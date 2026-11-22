@@ -202,7 +202,7 @@ test('removing a project after preview blocks a new handoff but preserves tracke
   a.dispatch('click', { target: { closest: selector => selector === '[data-idea-restore-project]' ? { dataset: { ideaRestoreProject: 'sample' } } : null } });
   await new Promise(setImmediate);
   await a.ui.copyTask('s1');
-  assert.match(a.copied.at(-1), /Aufgabe im Projekt Sample \(C:\/sample\)/);
+  assert.match(a.copied.at(-1), /Auftrag im Projekt Sample \(C:\/sample\)/);
   assert.doesNotMatch(a.copied.at(-1), /Auftrag noch nicht bereit/);
   assert.equal(a.calls.filter(c => c.command === 'restore_project').length, 1);
   a.ui.closeTaskPreview();

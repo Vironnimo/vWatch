@@ -14,11 +14,11 @@ const missingTaskProjects = task => (task.projects || []).filter(id => !byId(id)
 const activeTaskFor = task => (S.tasks || []).find(t => ['assigned', 'blocked', 'review'].includes(t.status) && t.source_id === task.source_id && [...(t.projects || [])].sort().join('|') === [...(task.projects || [])].sort().join('|'));
 // Projection callers pass their selected Task or null explicitly; other
 // suggestions resolve an existing assignment by source and project scope.
-function taskBtn(key, task, existingTask = activeTaskFor({ ...task, source_id: key })) {
+function taskBtn(key, task, existingTask = activeTaskFor({ ...task, source_id: key }), primary = false) {
   const snapshot = { ...task, source_id: key };
   const active = existingTask;
   TASKS[key] = active || snapshot;
-  return `<span class="task-actions"><button class="linkish task" type="button" data-task="${esc(key)}" title="${tr("Review the task and completion criterion before handoff")}">${active ? tr("View Task") : tr("Prepare Task")}</button>${active ? `<span class="faint">${esc(TASK_STATUS[active.status])} · #${active.id}</span>` : ''}</span>`;
+  return `<span class="${primary ? 'actions' : 'task-actions'}"><button class="${primary ? 'btn primary' : 'linkish task'}" type="button" data-task="${esc(key)}" title="${tr("Review the task and completion criterion before handoff")}">${active ? tr("View Task") : tr("Prepare Task")}</button>${active ? `<span class="faint">${esc(TASK_STATUS[active.status])} · #${active.id}</span>` : ''}</span>`;
 }
 function taskPrompt(t) {
   const missing = missingTaskProjects(t);

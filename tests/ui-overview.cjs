@@ -17,7 +17,7 @@ const proposal = (id, firstSeen, item = {}, extra = {}) => ({ id, scope: 'sample
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const clickRate = (a, id, value) => a.dispatch('click', { target: { closest: selector => selector === '[data-feed-rate]' ? { dataset: { feedItem: id, feedRate: value } } : null } });
 
-test('Discover shows new ideas before recommendations, then waiting work, Project voices and one routine line', async () => {
+test('Discover leads with waiting work before new ideas, then recommendations, Project voices and one routine line', async () => {
   const a = await app(undefined, expose), p = a.state.projects[0];
   p.card.personality = 'I finally keep my exports in order';
   p.facts = facts({ ci: { state: 'red' }, weekly: [0, 2, 5] });
@@ -37,8 +37,12 @@ test('Discover shows new ideas before recommendations, then waiting work, Projec
   assert.match(html, /Seit deinem letzten Besuch · 05\.10\.2026/);
   assert.match(html, /A short overview/);
   assert.match(html, /Neu seit deinem letzten Besuch <span class="count">3<\/span>/);
-  const order = ['Proposal app', 'Proposal idea', 'Proposal rec', 'Task 1', 'Task 2', 'I finally keep my exports in order', 'The export now works', 'class="feed-routine"'];
+  const order = ['Task 1', 'Task 2', '3 Entscheidungen', 'data-round-start', 'Proposal app', 'Proposal idea', 'Proposal rec', 'I finally keep my exports in order', 'The export now works', 'class="feed-routine"'];
   for (let i = 0; i < order.length; i++) assert.ok(at(order[i]) >= 0 && (i === 0 || at(order[i - 1]) < at(order[i])), order[i]);
+  // the most important blocked Task is visible without expanding; review rows keep their fold
+  assert.match(html, /<details class="attention-row" data-fold="attention:1" open>/);
+  assert.match(html, /<details class="attention-row" data-fold="attention:2">/);
+  assert.match(html, /data-round-start>3 Entscheidungen nacheinander</);
   assert.match(html, /A pitch for a new app/);
   assert.match(html, /Neue App/);
   assert.doesNotMatch(html, /Proposal cleanup|Proposal old|Proposal gone|Task 3/);
@@ -55,7 +59,7 @@ test('without new proposals Discover says so calmly and offers the three latest 
   a.state.feedback.i5 = { value: 'down', at: '2026-10-05T10:00:00Z' };
   await a.ui.load(false);
   let html = a.node('#view').innerHTML;
-  assert.match(html, /Seit deinem letzten Besuch ist nichts Neues dazugekommen\./);
+  assert.doesNotMatch(html, /Neu seit deinem letzten Besuch|Seit deinem letzten Besuch ist nichts Neues/);
   assert.match(html, /Neueste Ideen/);
   assert.ok(html.indexOf('Proposal i4') < html.indexOf('Proposal i3') && html.indexOf('Proposal i3') < html.indexOf('Proposal i2'));
   assert.doesNotMatch(html, /Proposal i1|Proposal i5|Proposal rec|class="count"/);
@@ -64,6 +68,7 @@ test('without new proposals Discover says so calmly and offers the three latest 
   await a.ui.load(false);
   html = a.node('#view').innerHTML;
   assert.match(html, /Ab deinem nächsten Besuch erscheinen hier neue Vorschläge\./);
+  assert.match(html, /Neu seit deinem letzten Besuch/);
   assert.match(html, /Neueste Ideen/);
   assert.doesNotMatch(html, /Seit deinem letzten Besuch ·/);
 });
@@ -106,6 +111,9 @@ test('Project voices speak in their own words, ordered by how much each Project 
   a.state.changes = { has_baseline: true, since: '2026-10-05T12:00:00Z', entries: [{ project: 'busy', kind: 'new', title: 'Unattended imports' }, { project: 'busy', kind: 'resolved', title: 'Old blocker' }] };
   await a.ui.load(false);
   const html = a.node('#view').innerHTML, voices = html.slice(html.indexOf('feed-voices'));
+  const waiting = html.slice(html.indexOf('feed-waiting'), html.indexOf('feed-voices'));
+  assert.match(waiting, /4 Entscheidungen/);
+  assert.match(waiting, /data-round-start>4 Entscheidungen nacheinander</);
   const busyAt = voices.indexOf('data-open="busy"'), sampleAt = voices.indexOf('data-open="sample"'), unreadAt = voices.indexOf('data-open="unread"');
   assert.ok(busyAt >= 0 && busyAt < sampleAt && sampleAt < unreadAt);
   assert.doesNotMatch(voices, /data-open="silent"/);
@@ -113,7 +121,7 @@ test('Project voices speak in their own words, ordered by how much each Project 
   assert.match(voices, /class="voice-line">„Small and steady“/);
   assert.match(voices, /Unattended imports/);
   assert.match(voices, /seit 9 Tagen offen/);
-  assert.match(voices, /data-round-start/);
+  assert.doesNotMatch(voices, /data-round-start/);
   assert.doesNotMatch(voices.slice(sampleAt, unreadAt), /Question 3/);
 });
 

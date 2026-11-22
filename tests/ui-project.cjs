@@ -83,6 +83,8 @@ test('a project opens as a page beside the project list, with work, handbook and
   const a = await app(undefined, expose), p = a.state.projects[0];
   p.card.one_liner = 'A useful project';
   p.card.personality = 'I have something to say';
+  p.card.reentry = { next_step: 'Continue the work', why: 'A concrete reason to resume', done_when: 'The export works' };
+  p.card.open_ends = [{ title: 'Check the export', kind: 'question', detail: 'A detail', source: 'src/export.rs' }];
   p.card.vision = { statement: 'Reach a useful release', progress_pct: 72, progress_note: 'Two milestones remain' };
   p.card.handbook = { run: [{ what: 'Start', how: 'cargo run' }] };
   p.card.usage = { summary: 'Runs every morning from the scheduler', last_used: '2026-10-19', evidence: 'logs/run.log' };
@@ -99,6 +101,12 @@ test('a project opens as a page beside the project list, with work, handbook and
   assert.match(html, /I have something to say/);
   assert.ok(html.indexOf('Aktueller Stand') < html.indexOf('project-jump'));
   assert.ok(html.indexOf('Nächster Schritt') < html.indexOf('project-jump'));
+  // the re-entry handoff is the primary act: a main button right at the next step, before the reasoning
+  assert.match(html, /Auftrag vorbereiten/);
+  assert.match(html, /<span class="actions"><button class="btn primary" type="button" data-task="reentry:sample"/);
+  assert.ok(html.indexOf('Continue the work') < html.indexOf('data-task="reentry:sample"') && html.indexOf('data-task="reentry:sample"') < html.indexOf('A concrete reason to resume'));
+  // the open-ends entry stays the quiet secondary path
+  assert.match(group(html, 'work'), /class="linkish task" type="button" data-task="open:sample:Check the export"/);
   assert.ok(html.indexOf('Im Alltag') < html.indexOf('project-jump'));
   assert.match(html, /Runs every morning from the scheduler[^]*zuletzt genutzt 19\.10\.2026/);
   for (const key of ['work', 'handbook', 'history']) assert.match(html, new RegExp(`<section id="project-group-${key}" class="project-group"`));

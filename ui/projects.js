@@ -9,6 +9,9 @@ import { $, CI, KIND, PHASE, STATUS, ago, byId, bytes, color, days, daysSince, d
 import { renderEmpty } from './settings.js';
 
 const projectUnread = p => p.card_unread === true || p.github_unread === true;
+// Re-entry's handoff is the page's primary act: the same taskBtn registration,
+// presented with the primary button styling instead of the quiet text link.
+const primaryTaskBtn = (key, task) => taskBtn(key, task, undefined, true);
 function cardFreshness(p) {
   if (!p.card) return `<span class="report-freshness">${tr("No report yet")}</span>`;
   const pending = p.pending_owner_replies > 0;
@@ -143,7 +146,7 @@ function projectPageHtml(p) {
   const head = `<header class="project-summary"><h2 class="pname" ${anchor('name')}>${dot(p.id)}${esc(p.name)} ${p.status !== 'active' ? `<span class="pill unknown">${esc(STATUS[p.status])}</span>` : phasePill(p)}${projectUnread(p) ? `<span class="pill new">${tr("unread")}</span>` : ''}</h2>
     ${c ? `<div class="one" ${anchor('purpose')}>${esc(c.one_liner)}</div>` : ''}
     <div class="project-brief">${c ? `<div class="project-current" ${anchor('headline')}><span class="faint">${tr("Current state")}</span><p>${esc(c.headline)}</p>${cardFreshness(p)}</div>` : ''}
-    ${r.next_step ? `<div class="project-next" ${anchor('reentry')}><span class="faint">${tr("Next step")}</span><p>${esc(r.next_step)}</p>${r.why ? `<div class="muted">${esc(r.why)}</div>` : ''}${r.done_when ? `<div class="muted">${tr("Done when: {0}", esc(r.done_when))}</div>` : ''}${taskBtn(`reentry:${p.id}`, { projects: [p.id], title: r.next_step, why: r.why, done_when: r.done_when })}</div>` : ''}</div>
+    ${r.next_step ? `<div class="project-next" ${anchor('reentry')}><span class="faint">${tr("Next step")}</span><p>${esc(r.next_step)}</p>${primaryTaskBtn(`reentry:${p.id}`, { projects: [p.id], title: r.next_step, why: r.why, done_when: r.done_when })}${r.why ? `<div class="muted">${esc(r.why)}</div>` : ''}${r.done_when ? `<div class="muted">${tr("Done when: {0}", esc(r.done_when))}</div>` : ''}</div>` : ''}</div>
     ${usage}
     ${c && c.personality ? `<div class="say" ${anchor('voice')}>„${esc(c.personality)}“</div>` : ''}</header>
     <nav class="project-jump" aria-label="${tr("Sections")}">${PROJECT_GROUPS.map(([key, title]) => `<button type="button" data-jump="${key}">${title}</button>`).join('')}</nav>`;

@@ -27,6 +27,8 @@ test('direct progress and archive actions work without copying or rating, includ
   a.state.idea_states = { s1: { status: 'open', archived: false, revision: 'r1' } };
   await a.ui.load(false);
   a.ui.startIdeaRound();
+  // implementation status hides behind one stable disclosure, in the round and on the card
+  assert.match(a.node('#round-root').innerHTML, /data-fold="idea-status:s1"/);
   assert.match(a.node('#round-root').innerHTML, /data-idea-status="in_progress"/);
   assert.match(a.node('#round-root').innerHTML, /data-idea-status="implemented"/);
   assert.match(a.node('#round-root').innerHTML, /data-idea-status="archived"/);
@@ -277,7 +279,7 @@ test('own idea assessments remain advice and removed owner ideas do not return t
 });
 
 test('changing the rating of a remembered proposal keeps its source before the next refresh', async () => {
-  const a = await app(undefined, expose);
+  const a = await app((command, args) => command === 'set_feedback' ? { undo_token: 'opaque removal receipt' } : {}, expose);
   a.state.prefs.style = 'ideas';
   a.state.projects[0].card.suggestions = [];
   a.state.feedback.old = { value: 'later', snoozed_until: '2026-10-09', project_id: 'sample', first_seen: '2026-09-10T12:00:00Z', item: { kind: 'suggestion', category: 'idea', id: 'old', title: 'Saved old proposal', why: 'Useful' } };
@@ -290,6 +292,13 @@ test('changing the rating of a remembered proposal keeps its source before the n
   assert.equal(entry.project, 'sample');
   assert.equal(entry.firstSeen, '2026-09-10T12:00:00Z');
   assert.equal(a.calls.find(c => c.command === 'set_feedback').args.value, 'up');
+  // clicking the active button again removes the saved rating and offers Undo
+  await a.ui.setFeedback({ dataset: { item: 'old' } }, 'up');
+  assert.equal(a.calls.filter(c => c.command === 'set_feedback').at(-1).args.value, null);
+  assert.match(a.node('#toast').innerHTML, /Bewertung entfernt/);
+  a.node('#undo').onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(a.calls.find(c => c.command === 'undo').args.token, 'opaque removal receipt');
 });
 
 test('search opens the correct idea filter and highlights the stable source id', async () => {
@@ -343,6 +352,10 @@ test('newly saved own ideas become visible from any collection filter and failed
   a.state.prefs.style = 'ideas';
   await a.ui.load(false);
   a.ui.setIdeaFilter('up');
+  // the own-idea form starts collapsed; opening it reveals the input
+  assert.doesNotMatch(a.ui.renderIdeas(), /id="idea-text"/);
+  a.dispatch('click', { target: { closest: selector => selector === '[data-idea-add-open]' ? { dataset: {} } : null } });
+  assert.match(a.ui.renderIdeas(), /id="idea-text"/);
   const input = text => {
     a.node('#idea-text').value = text;
     a.dispatch('input', { target: { id: 'idea-text', value: text, dataset: {}, matches: () => false } });
@@ -369,7 +382,7 @@ test('the idea round rates only new ideas one at a time, carries an optional rea
   a.state.projects[0].suggestion_first_seen = { one: '2026-10-07T09:00:00Z', two: '2026-10-06T09:00:00Z', three: '2026-10-05T09:00:00Z', four: '2026-10-04T09:00:00Z' };
   a.state.feedback.rated = { value: 'down' };
   await a.ui.load(false);
-  assert.match(a.node('#view').innerHTML, /data-iround-start>4 neue Ideen nacheinander bewerten/);
+  assert.match(a.node('#view').innerHTML, /data-iround-start[^>]*>4 neue Ideen nacheinander bewerten/);
   assert.match(a.node('.switch [data-style="ideas"]').innerHTML, /class="nav-count"[^>]*>4</);
   a.ui.startIdeaRound();
   assert.match(a.node('#round-root').innerHTML, /Title one[^]*Why one/);
@@ -385,8 +398,12 @@ test('the idea round rates only new ideas one at a time, carries an optional rea
   // typing a digit into the reason never rates the idea
   a.dispatch('keydown', { key: '1', preventDefault() { throw new Error('rated while typing'); }, target: { id: 'idea-round-note', dataset: {} } });
   await a.ui.ideaRoundStep('up');
+  assert.match(a.node('#toast').innerHTML, /Unter „Gut gefunden“ gemerkt\. Noch kein Auftrag\./);
   await a.ui.ideaRoundStep('later');
-  assert.match(a.node('#round-root').innerHTML, /Geschafft[^]*1 gut, 1 später, 1 Quatsch, 1 übersprungen/);
+  assert.match(a.node('#toast').innerHTML, /Wieder da am 14\.10\.2026/);
+  // skipped ideas stay open; liked ones get a visible handoff entry
+  assert.match(a.node('#round-root').innerHTML, /Übersprungene Ideen bleiben offen[^]*1 gut, 1 später, 1 abgelehnt, 1 übersprungen[^]*unter „Neu“ offen/);
+  assert.match(a.node('#round-root').innerHTML, /Zu „Gut gefunden“/);
   assert.deepEqual(a.calls.filter(c => c.command === 'set_feedback').map(c => c.args.value), ['down', 'up', 'later']);
 });
 

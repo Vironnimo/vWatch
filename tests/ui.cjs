@@ -931,6 +931,7 @@ test('report checks stay compact, concrete and distinct from Git freshness in ev
 
 test('incomplete report checks and waiting replies stay visible with actionable details', async () => {
   const a = await app();
+  a.state.projects[0].pending_owner_replies = 2;
   a.state.run_status = { state: 'incomplete', pending_owner_replies: 2, repair_task: 'Continue this run',
     latest: { started_at: '2026-10-07T07:00:00Z', counts: { total: 2, current: 1 },
       projects: [{ id: 'sample', status: 'pending', reason: 'no_card' }], portfolio: { status: 'pending', reason: 'missing' } } };
@@ -940,6 +941,7 @@ test('incomplete report checks and waiting replies stay visible with actionable 
     assert.equal(a.node('#report-status-summary').textContent, 'Prüfung unvollständig · 2 Antworten offen');
     const details = a.node('#report-status-body').innerHTML;
     assert.match(details, /2 Antworten warten/);
+    assert.match(details, /Offen in: <button class="plink" type="button" data-open="sample">/);
     assert.match(details, /data-copy="Continue this run"/);
     assert.match(details, /Einschätzung fehlt/);
     assert.match(details, /Projektüberblick fehlt/);

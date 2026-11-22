@@ -4,7 +4,7 @@ import { S, call, errText, load, render, setPref, toast } from './app.js';
 import { addDays, fbButtons, hiddenByRating, myNote, noteFor, noteForm, openQs, question, rated, react } from './feedback.js';
 import { trackedTask } from './handoff.js';
 import { ideaCard, newSinceVisit, newestIdeas, proposalCategory } from './ideas.js';
-import { $, CI, STATUS, VERDICT, VERDICT_STATUS, ago, byId, byLastWork, bytes, days, daysSince, dmod, dot, esc, fmtDate, fmtShort, foldAttrs, lastWork, mod, num, plink, streak, streakText, visible } from './presentation.js';
+import { $, CI, STATUS, VERDICT, VERDICT_STATUS, ago, byId, byLastWork, bytes, days, daysSince, dmod, dot, esc, fmtDate, fmtShort, foldAttrs, lastWork, mod, num, openFolds, plink, streak, streakText, visible } from './presentation.js';
 import { cardFreshness, goalLine, openDigestTarget, phasePill, projectUnread } from './projects.js';
 
 let showAllRecent = false;
@@ -105,10 +105,12 @@ function renderRunStatus() {
   const finished = timestamp(r.last_successful && r.last_successful.finished_at || (r.state === 'complete' && latest.finished_at));
   const started = timestamp(latest.started_at);
   const timing = finished ? tr("Last complete review: {0}.", finished) : r.state === 'complete' ? tr("Review complete; completion time not recorded.") : tr("No complete review recorded yet.");
+  // The summary counts replies awaiting incorporation; name the Projects that hold them.
+  const pendingProjects = pending ? visible().filter(p => p.pending_owner_replies > 0) : [];
   // Keep the native details element itself in place so refresh preserves open state and summary focus.
   control.setAttribute('data-state', pending && r.state === 'complete' ? 'incomplete' : r.state || 'unknown');
   $('#report-status-summary').textContent = `${labels[r.state] || labels.unknown}${pending ? ` · ${pending} ${pending === 1 ? tr("answer pending") : tr("answers pending")}` : ''}`;
-  $('#report-status-body').innerHTML = `<p class="faint">${esc(timing)}</p>${r.state !== 'complete' && started ? `<p>${tr("Current review started: {0}.", esc(started))}</p>` : ''}${outcomes}${portfolioText ? `<p>${esc(portfolioText)}</p>` : ''}${lines ? `<ul class="report-status-problems">${lines}</ul>` : ''}${pending ? `<p>${tr("{0} {1} to be incorporated into the Project reports.", pending, pending === 1 ? tr("answer is waiting") : tr("answers are waiting"))}</p>` : ''}${r.state === 'unknown' ? `<p>${tr("An Agent reviews Projects and writes reports as needed. “Measure Git facts” does not update Agent reports.")}</p>` : ''}${repair ? `<button class="btn" type="button" data-copy="${esc(repair)}">${tr("Copy Task to resume")}</button>` : ''}`;
+  $('#report-status-body').innerHTML = `<p class="faint">${esc(timing)}</p>${r.state !== 'complete' && started ? `<p>${tr("Current review started: {0}.", esc(started))}</p>` : ''}${outcomes}${portfolioText ? `<p>${esc(portfolioText)}</p>` : ''}${lines ? `<ul class="report-status-problems">${lines}</ul>` : ''}${pending ? `<p>${tr("{0} {1} to be incorporated into the Project reports.", pending, pending === 1 ? tr("answer is waiting") : tr("answers are waiting"))}${pendingProjects.length ? ` ${tr("Pending in: {0}.", pendingProjects.map(p => plink(p.id)).join(', '))}` : ''}</p>` : ''}${r.state === 'unknown' ? `<p>${tr("An Agent reviews Projects and writes reports as needed. “Measure Git facts” does not update Agent reports.")}</p>` : ''}${repair ? `<button class="btn" type="button" data-copy="${esc(repair)}">${tr("Copy Task to resume")}</button>` : ''}`;
 }
 
 // what the facts say about a project, as a few short badges
@@ -286,7 +288,7 @@ function proposalCard(p) {
   const s = p.item, current = rated(p.id);
   const source = p.kind === 'new_app' ? tr("New app") : p.kind === 'synergy' ? tr("Connection") : '';
   const projects = p.project ? [p.project] : (s.projects || []).filter(byId);
-  const rate = [['up', tr("good")], ['later', tr("later")], ['down', tr("Reject")]].map(([v, label]) => `<button type="button" data-feed-rate="${v}" data-feed-item="${esc(p.id)}" aria-pressed="${current === v}">${label}</button>`).join('');
+  const rate = [['up', tr("good")], ['later', tr("later")], ['down', tr("reject")]].map(([v, label]) => `<button type="button" data-feed-rate="${v}" data-feed-item="${esc(p.id)}" aria-pressed="${current === v}">${label}</button>`).join('');
   return `<article class="feed-card${current ? ' rated' : ''}"><div class="feed-source"><span class="tag">${isIdea(p) ? tr("Idea") : tr("Recommendation")}</span>${source ? `<span class="kind">${esc(source)}</span>` : ''}${projects.map(plink).join('')}</div>
     <h3>${esc(s.title)}</h3>${s.why || s.pitch ? `<p class="why">${esc(s.why || s.pitch)}</p>` : ''}${s.because ? `<p class="why"><b>${tr("Because:")}</b> ${esc(s.because)}</p>` : ''}
     <div class="feed-rate" role="group" aria-label="${tr("Rate this proposal")}">${rate}</div></article>`;
@@ -294,14 +296,12 @@ function proposalCard(p) {
 function feedNew() {
   const all = feedProposals();
   const fresh = newestIdeas(all.filter(p => newSinceVisit(p.first_seen))).sort((a, b) => Number(!isIdea(a)) - Number(!isIdea(b)));
-  let body;
-  if (fresh.length) body = `<div class="feed-cards">${fresh.map(proposalCard).join('')}</div>`;
-  else {
-    const latest = newestIdeas(all.filter(p => isIdea(p) && (S.feedback[p.id]?.value !== 'down' || ratedInFeed.has(p.id)))).slice(0, 3);
-    const quiet = S.changes && S.changes.has_baseline ? tr("Nothing new since your last visit.") : tr("From your next visit on, new proposals appear here.");
-    body = `<p class="feed-quiet">${quiet}</p>${latest.length ? `<h3 class="feed-sub">${tr("Latest")}</h3><div class="feed-cards">${latest.map(proposalCard).join('')}</div>` : ''}`;
-  }
-  return `<section class="feed-section feed-new"><h2 class="feed-h">${tr("New since your last visit")}${fresh.length ? ` <span class="count">${fresh.length}</span>` : ''}</h2>${body}</section>`;
+  if (fresh.length) return `<section class="feed-section feed-new"><h2 class="feed-h">${tr("New since your last visit")} <span class="count">${fresh.length}</span></h2><div class="feed-cards">${fresh.map(proposalCard).join('')}</div></section>`;
+  const latest = newestIdeas(all.filter(p => isIdea(p) && (S.feedback[p.id]?.value !== 'down' || ratedInFeed.has(p.id)))).slice(0, 3);
+  // Before the first recorded visit nothing counts as new; the section explains itself.
+  if (!(S.changes && S.changes.has_baseline)) return `<section class="feed-section feed-new"><h2 class="feed-h">${tr("New since your last visit")}</h2><p class="feed-quiet">${tr("From your next visit on, new proposals appear here.")}</p>${latest.length ? `<h3 class="feed-sub">${tr("Latest")}</h3><div class="feed-cards">${latest.map(proposalCard).join('')}</div>` : ''}</section>`;
+  // Nothing new: no "new" framing, just the newest ideas under a calm header.
+  return latest.length ? `<section class="feed-section feed-new"><h2 class="feed-h">${tr("Latest")}</h2><div class="feed-cards">${latest.map(proposalCard).join('')}</div></section>` : '';
 }
 // The same rating call as the Ideas tab, in one click: "later" uses the default snooze.
 async function rateFromFeed(id, v) {
@@ -318,11 +318,18 @@ function taskInspection() {
   const selected = inspectedTask && (S.tasks || []).find(t => t.id === inspectedTask);
   return selected ? `<div class="task-inspection"><button type="button" class="linkish" data-task-inspection-close>${tr("Close Task view")}</button>${trackedTask(selected, true)}</div>` : '';
 }
-// Blocked Tasks and results to confirm; questions belong to their Project's voice.
+// Blocked Tasks, results to confirm and the open decisions wait first; the
+// questions themselves stay with their Project's voice.
 function feedWaiting() {
   const tasks = (S.tasks || []).filter(t => ['blocked', 'review'].includes(t.status)).sort((a, b) => Number(a.status !== 'blocked') - Number(b.status !== 'blocked'));
-  const row = t => `<details class="attention-row" ${foldAttrs(`attention:${t.id}`)}><summary><span class="tag ask">${t.status === 'blocked' ? tr("Blocked") : tr("Review result")}</span><span class="attention-title">${esc(t.title)}</span><span class="faint">#${t.id}</span></summary><div class="attention-detail">${trackedTask(t)}</div></details>`;
-  return (tasks.length ? `<section class="feed-section feed-waiting"><h2 class="feed-h">${tr("Waiting for you")}</h2><div class="attention-list">${tasks.map(row).join('')}</div></section>` : '') + taskInspection();
+  // The single most important blocked Task stays visible without expanding; the
+  // fold key stays stable and an explicit fold choice still wins over the default.
+  const primary = tasks[0] && tasks[0].status === 'blocked' ? tasks[0] : null;
+  const openAttrs = t => { const key = `attention:${t.id}`; return foldAttrs(key) + (!openFolds.has(key) && t === primary ? ' open' : ''); };
+  const row = t => `<details class="attention-row" ${openAttrs(t)}><summary><span class="tag ask">${t.status === 'blocked' ? tr("Blocked") : tr("Review result")}</span><span class="attention-title">${esc(t.title)}</span><span class="faint">#${t.id}</span></summary><div class="attention-detail">${trackedTask(t)}</div></details>`;
+  const questions = visible().reduce((n, p) => n + (p.card ? openQs(p.card).length : 0), 0);
+  const decisions = questions ? `<div class="attention-row attention-decisions"><span class="tag ask">${questions === 1 ? tr("Decision") : tr("Decisions")}</span><span class="attention-title">${questions} ${questions === 1 ? tr("Decision") : tr("Decisions")}</span><button class="linkish" type="button" data-round-start>${questions === 1 ? tr("Answer now") : tr("{0} decisions in sequence", questions)}</button></div>` : '';
+  return (tasks.length || decisions ? `<section class="feed-section feed-waiting"><h2 class="feed-h">${tr("Waiting for you")}</h2><div class="attention-list">${tasks.map(row).join('')}${decisions}</div></section>` : '') + taskInspection();
 }
 
 const digestTitle = e => e.title_prefix ? `${tr(e.title_prefix)}: ${e.source_title}` : e.title;
@@ -336,15 +343,14 @@ function feedVoices() {
   }).filter(v => v.score > 0)
     .sort((a, b) => b.score - a.score || (lastWork(b.p) || '').localeCompare(lastWork(a.p) || '') || a.p.name.localeCompare(b.p.name));
   if (!voices.length) return '';
-  const questions = voices.reduce((n, v) => n + v.open, 0);
   const card = ({ p, news }) => {
     const c = p.card, asked = c ? c.waiting_on_you.filter(w => rated(w.id) !== 'later') : [];
     return `<article class="voice-card"><div class="voice-head">${plink(p.id)}${projectUnread(p) ? `<span class="pill new">${tr("unread")}</span>` : ''}</div>
       ${c && c.headline ? `<p class="voice-headline">${esc(c.headline)}</p>` : ''}${c && c.personality ? `<p class="voice-line">„${esc(c.personality)}“</p>` : ''}
       ${news.length ? `<div class="digest-items">${news.map(digestRow).join('')}</div>` : ''}${asked.length ? `<ul class="qs">${asked.map(w => question(w)).join('')}</ul>` : ''}</article>`;
   };
-  const round = questions > 1 ? `<button class="btn" type="button" data-round-start>${tr("{0} decisions in sequence", questions)}</button>` : '';
-  return `<section class="feed-section feed-voices"><div class="feed-head"><h2 class="feed-h">${tr("Project voices")}</h2>${round}</div><div class="voice-cards">${voices.map(card).join('')}</div></section>`;
+  // The decision round starts from "Waiting for you", before the ideas.
+  return `<section class="feed-section feed-voices"><h2 class="feed-h">${tr("Project voices")}</h2><div class="voice-cards">${voices.map(card).join('')}</div></section>`;
 }
 
 const unreleased = p => (p.facts?.release?.commits_since || 0) >= 10;
@@ -376,7 +382,7 @@ function renderHandover() {
   const c = S.changes || {}, greeting = S.portfolio && S.portfolio.greeting;
   const since = c.has_baseline && Number.isFinite(Date.parse(c.since)) ? tr("Since your last visit · {0}", visitStamp(c.since)) : '';
   const head = greeting || since ? `<div class="greet">${since ? `<div class="kicker">${esc(since)}</div>` : ''}${greeting ? `<h2>${esc(greeting)}</h2>` : ''}</div>` : '';
-  return `<div class="handover feed">${head}${feedNew()}${feedWaiting()}${feedVoices()}${githubOverview(visible())}${feedRoutine()}${missingCardsNote()}</div>`;
+  return `<div class="handover feed">${head}${feedWaiting()}${feedNew()}${feedVoices()}${githubOverview(visible())}${feedRoutine()}${missingCardsNote()}</div>`;
 }
 
 

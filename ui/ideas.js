@@ -7,6 +7,9 @@ import { $, TYPE, byId, dot, esc, fmtDate, foldAttrs, mod, plink, visible } from
 const expanded = { ideas: false };
 
 let ideaDraft = '';
+// null: the form opens only while an unsent draft exists; true/false: the owner's explicit choice
+let ideaAddOpen = null;
+const ideaFormOpen = () => ideaAddOpen === true || (ideaAddOpen !== false && !!ideaDraft.trim());
 const ownerIdeaDrafts = new Map();
 let ideaFilter = 'new';
 let ideaCategory = 'idea';
@@ -27,7 +30,7 @@ function ideaCard(s, projects, projectId, kind, options = {}) {
   const missingProjects = (projects || []).filter(id => !byId(id));
   const action = S.idea_states?.[s.id]?.archived ? '' : finished ? `<span class="task-status" data-status="${esc(task.status)}">${esc(TASK_STATUS[task.status])} · #${task.id}</span>` : !task && missingProjects.length ? ideaProjectRecovery(missingProjects) : taskBtn(s.id || s.title, { projects: task ? task.projects : projectId ? [projectId] : (projects || []), title: s.title, why: s.why || s.pitch, evidence: s.evidence, done_when: s.done_when }, assigned ? task : null);
   const taskDetails = options.collection && task ? `<details class="idea-assignment" ${foldAttrs(`idea-task:${s.id}:${task.id}`)}><summary class="more">${task.status === 'review' ? tr("Review result") : task.status === 'blocked' ? tr("View blocker") : tr("View Task")}</summary>${trackedTask(task, true)}</details>` : '';
-  return `<div class="idea${ideaHighlight === s.id ? ' search-hit' : ''}" data-idea-id="${esc(s.id)}" tabindex="-1">${kind ? `<div class="kind">${esc(kind)}${options.retained ? ` ${tr("· retained from an earlier report")}` : ''}</div>` : ''}<div class="h"><div class="t">${s.severity ? `<span class="sev-${esc(s.severity)}">●</span> ` : ''}${esc(s.title)}</div>${options.collection && newSinceVisit(firstSeen) ? `<span class="pill new">${tr("new\u0004since the last visit")}</span>` : ''}</div>
+  return `<div class="idea${ideaHighlight === s.id ? ' search-hit' : ''}${rated(s.id) === 'up' ? ' idea-up' : ''}" data-idea-id="${esc(s.id)}" tabindex="-1">${kind ? `<div class="kind">${esc(kind)}${options.retained ? ` ${tr("· retained from an earlier report")}` : ''}</div>` : ''}<div class="h"><div class="t">${s.severity ? `<span class="sev-${esc(s.severity)}">●</span> ` : ''}${esc(s.title)}</div>${options.collection && newSinceVisit(firstSeen) ? `<span class="pill new">${tr("new\u0004since the last visit")}</span>` : ''}</div>
     ${returned && !task ? `<div class="idea-returned">${tr("Back again · deferred until {0}", fmtDate(snoozedUntil(S.feedback[s.id])))}</div>` : ''}
     <div class="why">${esc(s.why || s.pitch)}</div>
     ${s.because ? `<div class="why"><b>${tr("Because:")}</b> ${esc(s.because)}</div>` : ''}
@@ -80,6 +83,7 @@ function ideaBucket(entry) {
 }
 const busyIdeas = new Set();
 const ideaClosed = id => S.idea_states?.[id]?.archived || ['in_progress', 'implemented'].includes(S.idea_states?.[id]?.status);
+// Secondary implementation status hides behind one small control; the active status stays visible as a tag.
 function ideaStatusActions(id) {
   if (!S.idea_states?.[id] && !ideaCollection().some(e => e.s.id === id)) return '';
   const state = S.idea_states?.[id] || {};
@@ -91,7 +95,7 @@ function ideaStatusActions(id) {
       + (progress !== 'open' ? button('open', tr("Open again"), tr("Reset implementation status; the idea keeps its rating")) : '')
       + button('archived', tr("Archive"), tr("Remove from open proposals; rating and active Tasks are preserved"));
   const label = state.archived ? tr("Archived") : progress === 'implemented' ? tr("Implemented") : progress === 'in_progress' ? tr("In progress") : '';
-  return `<div class="idea-status-actions" aria-label="${tr("Implementation status")}">${label ? `<span class="tag">${label}</span>` : ''}${actions}</div>`;
+  return `<span class="idea-status-line">${label ? `<span class="tag">${label}</span>` : ''}<details class="idea-status-fold" ${foldAttrs(`idea-status:${id}`)}><summary title="${tr("Implementation status")}" aria-label="${tr("Implementation status")}">…</summary><span class="idea-status-actions">${actions}</span></details></span>`;
 }
 async function changeIdeaStatus(id, status, revision) {
   if (busyIdeas.has(id)) return;
@@ -153,10 +157,6 @@ function renderIdeas() {
     return `<button class="idea-category" type="button" data-idea-category="${key}" aria-pressed="${ideaCategory === key}" aria-controls="idea-collection">${title}${fresh ? ` <span>${tr("{0} new", fresh)}</span>` : ''}</button>`;
   }).join('');
   const freshCount = entries.filter(e => ideaBucket(e) === 'new').length;
-  const tabs = Object.entries(IDEA_FILTERS).map(([filter, label]) => {
-    const count = filter === 'all' ? entries.length : entries.filter(e => ideaBucket(e) === filter).length;
-    return `<button class="idea-filter" type="button" data-idea-filter="${filter}" aria-pressed="${ideaFilter === filter}" aria-controls="idea-collection">${label} <span>${count}</span></button>`;
-  }).join('');
   const descriptions = {
     new: tr("Awaiting a decision or back after “Later”. Newest first by first appearance."),
     up: tr("Liked by you. A Task is created when you explicitly assign it."),
@@ -167,9 +167,17 @@ function renderIdeas() {
     down: tr("Rejected by you. Agents are instructed not to propose these again."),
     all: isIdea ? tr("New features, better workflows, new apps and your own ideas. Newest first.") : tr("Concrete next steps, maintenance and safeguards. Newest first."),
   };
+  const tabs = Object.entries(IDEA_FILTERS).map(([filter, tab]) => {
+    const count = filter === 'all' ? entries.length : entries.filter(e => ideaBucket(e) === filter).length;
+    return `<button class="idea-filter" type="button" data-idea-filter="${filter}" aria-pressed="${ideaFilter === filter}" aria-controls="idea-collection" title="${descriptions[filter]}">${tab} <span>${count}</span></button>`;
+  }).join('');
   const empty = { new: tr("No new {0} right now. Find retained proposals in the other filters.", label), up: tr("No proposals liked yet."), later: tr("No deferred proposals."), assigned: tr("No proposals in progress yet."), done: tr("No implemented proposals yet."), archived: tr("No archived proposals."), down: tr("No rejected proposals."), all: tr("No {0} yet.", label) };
   const roundLabel = freshCount === 1 ? tr("Rate new {0}", isIdea ? tr("Idea") : tr("Recommendation")) : tr("Rate {0} new {1} in sequence", freshCount, label);
-  return `<div class="ideas-page"><header class="ideas-heading"><h1>${tr("Ideas & recommendations")}</h1><nav class="idea-categories" aria-label="${tr("Proposal category")}">${categories}</nav><p>${isIdea ? tr("What your Projects could do in the future: new features, simpler workflows and new applications.") : tr("What makes sense now: concrete next steps, maintenance and safeguards.")}</p></header>${isIdea ? ideaAddForm() : ''}${freshCount ? `<div class="idea-round-start"><button class="btn primary" type="button" data-iround-start>${roundLabel}</button><span class="faint">${tr("Good, later or reject, one key each. Agents learn from your choices.")}</span></div>` : ''}<nav class="idea-filters" aria-label="${tr("Filter {0}", label)}">${tabs}</nav><p class="idea-filter-description">${descriptions[ideaFilter]}</p>${pinned.length ? `<section class="idea-pending"><h2>${tr("Open input")}</h2><div class="cards2">${pinned.map(ideaEntryCard).join('')}</div></section>` : ''}<div id="idea-collection" class="cards2">${matching.length ? matching.map(ideaEntryCard).join('') : `<p class="faint idea-empty">${empty[ideaFilter]}</p>`}</div></div>`;
+  // One compact control row keeps the first proposal as high as possible.
+  const addEntry = !isIdea ? '' : ideaFormOpen() ? ideaAddForm() : `<button class="linkish idea-add-open" type="button" data-idea-add-open>${tr("Save your own idea …")}</button>`;
+  const roundEntry = freshCount ? `<button class="btn" type="button" data-iround-start title="${tr("Good, later or reject, one key each. Agents learn from your choices.")}">${roundLabel}</button>` : '';
+  return `<div class="ideas-page"><header class="ideas-heading"><h1>${tr("Ideas & recommendations")}</h1><nav class="idea-categories" aria-label="${tr("Proposal category")}" title="${isIdea ? tr("What your Projects could do in the future: new features, simpler workflows and new applications.") : tr("What makes sense now: concrete next steps, maintenance and safeguards.")}">${categories}</nav></header>
+    <div class="idea-toolbar"><nav class="idea-filters" aria-label="${tr("Filter {0}", label)}">${tabs}</nav><span class="idea-toolbar-actions">${addEntry}${roundEntry}</span></div>${pinned.length ? `<section class="idea-pending"><h2>${tr("Open input")}</h2><div class="cards2">${pinned.map(ideaEntryCard).join('')}</div></section>` : ''}<div id="idea-collection" class="cards2">${matching.length ? matching.map(ideaEntryCard).join('') : `<p class="faint idea-empty">${empty[ideaFilter]}</p>`}</div></div>`;
 }
 function setIdeaFilter(filter) {
   if (!Object.hasOwn(IDEA_FILTERS, filter)) return;
@@ -201,7 +209,7 @@ function blockIdeas() {
 // ideas the owner parks; the next brief says whether and where each one is worth doing
 const IDEA_VERDICT = localized(() => ({ build: [tr("standalone app"), 'good'], fold_in: [tr("add to a Project"), 'good'], later: [tr("later"), ''], drop: [tr("rather not"), 'bad'] }));
 function ideaAddForm() {
-  return `<div class="idea-add"><label for="idea-text">${tr("Save your own idea")}</label><div class="parkform"><input id="idea-text" type="text" value="${esc(ideaDraft)}" maxlength="600" placeholder="${tr("What would you like to build or improve?")}" aria-label="${tr("New idea")}"><button class="btn" type="button" data-idea-add>${tr("Save idea")}</button></div><p class="faint">${tr("The next Agent Run assesses whether and where it is useful.")}</p></div>`;
+  return `<div class="idea-add"><label for="idea-text">${tr("Save your own idea")}</label><div class="parkform"><input id="idea-text" type="text" value="${esc(ideaDraft)}" maxlength="600" placeholder="${tr("What would you like to build or improve?")}" aria-label="${tr("New idea")}"><button class="btn" type="button" data-idea-add>${tr("Save idea")}</button><button class="linkish" type="button" data-idea-add-close title="${tr("The draft stays saved")}">${tr("Close")}</button></div><p class="faint">${tr("The next Agent Run assesses whether and where it is useful.")}</p></div>`;
 }
 function ownerIdeaCard(entry) {
   const { s, own, assessment: c } = entry, id = s.id, task = ideaTask(id);
@@ -216,7 +224,7 @@ function ownerIdeaCard(entry) {
   const missingProjects = entry.projects.filter(project => !byId(project));
   const action = S.idea_states?.[s.id]?.archived ? '' : finished ? `<span class="task-status" data-status="${esc(task.status)}">${esc(TASK_STATUS[task.status])} · #${task.id}</span>` : !task && missingProjects.length ? ideaProjectRecovery(missingProjects) : taskBtn(id, { projects: task ? task.projects : entry.projects, title: s.title, why: c?.why || '' }, assigned ? task : null);
   const details = task ? `<details class="idea-assignment" ${foldAttrs(`idea-task:${id}:${task.id}`)}><summary class="more">${task.status === 'review' ? tr("Review result") : task.status === 'blocked' ? tr("View blocker") : tr("View Task")}</summary>${trackedTask(task, true)}</details>` : '';
-  return `<div class="idea${ideaHighlight === id ? ' search-hit' : ''}" data-idea-id="${esc(id)}" tabindex="-1"><div class="kind">${tr("Your idea")}</div><div class="h"><div class="t">${esc(s.title)}</div><button class="linkish" type="button" data-owner-idea-edit="${own.id}">${tr("edit")}</button><button class="linkish faint" type="button" data-idea-remove="${own.id}" title="${tr("Remove idea")}" aria-label="${tr("Remove idea")}">${tr("remove")}</button></div>${returned && !task ? `<div class="idea-returned">${tr("Back again · deferred until {0}", fmtDate(snoozedUntil(S.feedback[id])))}</div>` : ''}${verdict}${myNote(id)}${ideaStatusActions(id)}<div class="foot"><time class="faint" datetime="${esc(own.added_at)}">${tr("saved {0}", fmtDate(own.added_at))}</time>${fbButtons(id)}</div><div class="taskrow">${action}</div>${details}</div>`;
+  return `<div class="idea${ideaHighlight === id ? ' search-hit' : ''}${rated(id) === 'up' ? ' idea-up' : ''}" data-idea-id="${esc(id)}" tabindex="-1"><div class="kind">${tr("Your idea")}</div><div class="h"><div class="t">${esc(s.title)}</div><button class="linkish" type="button" data-owner-idea-edit="${own.id}">${tr("edit")}</button><button class="linkish faint" type="button" data-idea-remove="${own.id}" title="${tr("Remove idea")}" aria-label="${tr("Remove idea")}">${tr("remove")}</button></div>${returned && !task ? `<div class="idea-returned">${tr("Back again · deferred until {0}", fmtDate(snoozedUntil(S.feedback[id])))}</div>` : ''}${verdict}${myNote(id)}${ideaStatusActions(id)}<div class="foot"><time class="faint" datetime="${esc(own.added_at)}">${tr("saved {0}", fmtDate(own.added_at))}</time>${fbButtons(id, true)}</div><div class="taskrow">${action}</div>${details}</div>`;
 }
 function blockParking() {
   const items = ideaCollection().filter(e => e.own && (e.s.id === noteFor || (!hiddenByRating(e.s.id) && !ideaClosed(e.s.id)))).map(ownerIdeaCard).join('');
@@ -249,8 +257,9 @@ function renderIdeaRound(keepFocus = false) {
   const n = ideaRound.queue.length, st = ideaRound.stats;
   let body;
   if (ideaRound.i >= n) {
-    body = `<h3>${tr("All done.")}</h3><p class="muted">${tr("{0} good, {1} later, {2} rejected, {3} skipped. Agents use this for future proposals.", st.up, st.later, st.down, st.skipped)}</p>
-      <div class="actions"><button class="btn primary" type="button" data-iround-close>${tr("Close")}</button></div>`;
+    body = `<h3>${st.skipped ? tr("Skipped ideas remain open.") : tr("All done.")}</h3><p class="muted">${tr("{0} good, {1} later, {2} rejected, {3} skipped. Agents use this for future proposals.", st.up, st.later, st.down, st.skipped)}${st.skipped ? ` ${tr("The skipped ones remain under “New”.")}` : ''}</p>
+    ${st.up ? `<p class="muted">${tr("Liked by you. A Task is created when you explicitly assign it.")}</p>` : ''}
+      <div class="actions">${st.up ? `<button class="btn" type="button" data-iround-goto-up>${tr("Go to “Liked”")}</button>` : ''}<button class="btn primary" type="button" data-iround-close>${tr("Close")}</button></div>`;
   } else {
     const entry = freshIdea(ideaRound.queue[ideaRound.i]), s = entry.s, id = s.id;
     const who = (entry.projects || []).filter(byId).map(pid => `<span class="rproj-name">${dot(pid)}${esc(byId(pid).name)}</span>`).join('');
@@ -280,7 +289,12 @@ async function ideaRoundStep(value) {
   // A save may finish after the owner closed this round or started another one.
   if (ideaRound !== active) return;
   active.busy = false;
-  if (saved) { active.stats[value]++; active.i++; delete drafts[id]; }
+  if (saved) {
+    active.stats[value]++; active.i++; delete drafts[id];
+    // A positive rating names the next step without assigning any work.
+    if (value === 'up') toast(tr("Saved under “Liked”. No Task assigned yet."));
+    if (value === 'later' && S.feedback[id]) toast(tr("Back again on {0}.", fmtDate(snoozedUntil(S.feedback[id]))));
+  }
   renderIdeaRound();
 }
 
@@ -338,11 +352,16 @@ function handleIdeaClick(e, t) {
   if (expand && expand.dataset.expand === 'ideas') { expanded.ideas = !expanded.ideas; render(); $('[data-expand="ideas"]').focus({ preventScroll: true }); return true; }
   if (t.closest('[data-iround-start]')) { startIdeaRound(); return true; }
   if (t.closest('[data-iround-close]')) { closeIdeaRound(); return true; }
+  if (t.closest('[data-iround-goto-up]')) { if (ideaRound) { closeIdeaRound(); setIdeaFilter('up'); } return true; }
   if (ideaRound) {
     const rate = t.closest('[data-iround-rate]');
     if (rate) { ideaRoundStep(rate.dataset.iroundRate); return true; }
     if (t.closest('[data-iround-skip]')) { ideaRoundStep('skip'); return true; }
   }
+  const addOpen = t.closest('[data-idea-add-open]');
+  if (addOpen) { ideaAddOpen = true; render(); $('#idea-text')?.focus({ preventScroll: true }); return true; }
+  const addClose = t.closest('[data-idea-add-close]');
+  if (addClose) { ideaAddOpen = false; render(); $('[data-idea-add-open]')?.focus({ preventScroll: true }); return true; }
   if (t.closest('[data-idea-add]')) { addIdea(); return true; }
   const ir = t.closest('[data-idea-remove]');
   if (ir) { removeIdea(Number(ir.dataset.ideaRemove)); return true; }
@@ -361,6 +380,7 @@ function handleIdeaInput(e) {
 
 function handleIdeaKey(e) {
   if (e.target.id === 'idea-text' && e.key === 'Enter') { e.preventDefault(); addIdea(); return true; }
+  if (e.target.id === 'idea-text' && e.key === 'Escape') { e.preventDefault(); ideaAddOpen = false; render(); return true; }
   if (ideaRound) {
     if (e.key === 'Escape') { e.preventDefault(); closeIdeaRound(); return true; }
     const value = e.target.id === 'idea-round-note' ? null : ({ 1: 'up', 2: 'later', 3: 'down' })[e.key];

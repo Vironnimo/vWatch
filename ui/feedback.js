@@ -41,10 +41,17 @@ function findQ(id) {
   return null;
 }
 
-function fbButtons(id) {
+// The rating decision is the card's primary action; each button names its effect.
+// Owner ideas file themselves instead of instructing Agents about their own proposals.
+function fbButtons(id, own = false) {
   if (!id) return '';
   const cur = rated(id);
-  const buttons = `<span class="fb" data-item="${esc(id)}">${[['up', tr("good")], ['later', tr("later")], ['down', tr("Reject")]].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</span>`;
+  const titles = {
+    up: own ? tr("Files your own idea under “Liked”. A Task is created when you assign it.") : tr("Save for later. A Task is created when you assign it"),
+    later: tr("When would you like to see this again?"),
+    down: own ? tr("Files your own idea under “Rejected”. It stays saved.") : tr("Agents will not propose this again"),
+  };
+  const buttons = `<span class="fb" data-item="${esc(id)}">${[['up', tr("good")], ['later', tr("later\u0004card")], ['down', tr("reject")]].map(([v, l]) => `<button class="btn" type="button" data-v="${v}" aria-pressed="${cur === v}" title="${titles[v]}">${l}</button>`).join('')}</span>`;
   return buttons + snoozeControls(id);
 }
 function snoozeControls(id) {
@@ -97,7 +104,7 @@ function renderRound(keepFocus = false) {
   let body;
   if (round.i >= n) {
     const st = round.stats;
-    body = `<h3>${tr("All done.")}</h3><p class="muted">${tr("{0} answered, {1} done, {2} deferred, {3} skipped. Agents read your answers in the next Run.", st.answered, st.done, st.later, st.skipped)}</p>
+    body = `<h3>${st.skipped ? tr("Skipped questions remain open.") : tr("All done.")}</h3><p class="muted">${tr("{0} answered, {1} done, {2} deferred, {3} skipped. Agents read your answers in the next Run.", st.answered, st.done, st.later, st.skipped)}${st.skipped ? ` ${tr("The skipped ones keep waiting.")}` : ''}</p>
       <div class="actions"><button class="btn primary" type="button" data-round-close>${tr("Close")}</button></div>`;
   } else {
     const { p, w } = findQ(round.queue[round.i]);
@@ -167,7 +174,10 @@ async function setFeedback(el, v) {
   const value = S.feedback[id] && S.feedback[id].value === v ? null : v;
   snoozeFor = null;
   noteFor = value === 'down' ? id : null;
-  const msg = value === 'down' ? tr("Saved under “Rejected”. Agents will not propose this again.") : value === 'up' && S.prefs.style === 'ideas' ? tr("Saved under “Liked”. No Task assigned yet.") : null;
+  // Clicking the active button again removes the saved rating; the receipt makes that reversible.
+  const msg = value === null ? tr("Rating removed.")
+    : value === 'down' ? tr("Saved under “Rejected”. Agents will not propose this again.")
+    : value === 'up' && S.prefs.style === 'ideas' ? tr("Saved under “Liked”. No Task assigned yet.") : null;
   if (await react(id, value, undefined, msg)) focusDraft(id); else noteFor = null;
 }
 function openSnooze(id) {
