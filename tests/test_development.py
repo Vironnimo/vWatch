@@ -27,11 +27,15 @@ import push  # noqa: E402
 import test as test_runner  # noqa: E402
 
 
+# Locate fixture storage before any test replaces the process environment.
+# On Windows restoring os.environ can drop empty Git config values for children.
+FIXTURE_ROOT = test_runner.fixture_root(check.primary_root(ROOT))
+
+
 class Development(unittest.TestCase):
     def setUp(self):
-        fixtures = check.primary_root(ROOT).parent / ".vorch-test-data" / ROOT.name
-        fixtures.mkdir(parents=True, exist_ok=True)
-        self.temporary = tempfile.TemporaryDirectory(prefix="development-", dir=fixtures)
+        FIXTURE_ROOT.mkdir(parents=True, exist_ok=True)
+        self.temporary = tempfile.TemporaryDirectory(prefix="development-", dir=FIXTURE_ROOT)
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)
         self.repo = self.base / "repo"
@@ -548,9 +552,8 @@ class TestRunner(unittest.TestCase):
     """Safety boundaries require real disposable processes, not application builds."""
 
     def setUp(self):
-        fixtures = test_runner.fixture_root(check.primary_root(ROOT))
-        fixtures.mkdir(parents=True, exist_ok=True)
-        self.temporary = tempfile.TemporaryDirectory(prefix="runner-contract-", dir=fixtures)
+        FIXTURE_ROOT.mkdir(parents=True, exist_ok=True)
+        self.temporary = tempfile.TemporaryDirectory(prefix="runner-contract-", dir=FIXTURE_ROOT)
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)
 
