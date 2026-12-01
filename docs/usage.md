@@ -17,7 +17,7 @@ vWatch shows all your software projects in one window: where each one stands, wh
 
 vWatch holds two kinds of data:
 
-- **Facts** it measures itself from Git: activity, configured remotes, uncommitted and unpushed work, additional worktrees and branches, and GitHub CI state through `gh`. A remote is not proof of a backup; missing measurements remain unknown.
+- **Facts** cover Git activity, configured remotes, uncommitted and unpushed work, additional worktrees and branches. On GitHub projects, `gh` can also read CI status, pull requests and issues. Missing measurements remain unknown.
 - **Interpretation** written by coding agents through the CLI: one Card per project and one cross-project portfolio brief, plus proposals: product ideas, next steps, connections between projects and new app ideas. `vwatch due` tells an agent which projects actually changed, so a daily run only re-analyses those; a separate idea pass then looks for new proposals.
 
 The window itself never calls a model and never writes to your repositories.
@@ -26,7 +26,7 @@ The window itself never calls a model and never writes to your repositories.
 
 Four always-reachable areas organize the window:
 
-- **Discover** is a feed of what is new since your last visit: new proposals first, ideas before recommendations, each rated in place; then blocked work and results awaiting your confirmation; then the project voices with their headline, personality line, unread report changes and open questions; and one routine line counting missing folders, failed CI, unpushed or uncommitted work and unreleased commits. When nothing is new, it shows the latest ideas.
+- **Discover** opens with blocked work, results awaiting confirmation and a shortcut to answer open decisions in sequence. Next come proposals you can rate in place, followed by project voices with report changes and questions. When there are no new proposals it shows the latest ideas. A GitHub summary highlights pull requests and issues, and a routine line counts Git upkeep.
 - **Projects** shows project voices and tasks, and opens each project as a full page with its handbook, history and facts.
 - **Ideas & recommendations** is the archive of every proposal, with filters, rating rounds and status actions.
 - **Statistics** compares saved measurements and content changes.
@@ -59,7 +59,7 @@ Ideas sort newest first by the first saved appearance of their stable ID, includ
 
 Your own ideas can be edited in place with guarded undo and preserved history; an edit requires a new agent assessment. Removing an idea moves it to restorable trash.
 
-Ideas also offer direct "In progress", "Implemented" and "Archive" actions, including in the rating round. Use "In progress" after manually pasting an idea to an agent; "Implemented" records your confirmation without requiring an agent report. "Open again" reverses the implementation status. "Archive" removes a proposal from open suggestions without changing its rating or cancelling running tasks; the "Archived" filter offers "Restore". These decisions survive report rewrites and appear in agent contexts.
+Expand an idea's status actions to mark it "In progress", "Implemented" or "Archived", including in the rating round. Use "In progress" after manually pasting an idea to an agent. "Implemented" records your confirmation, and "Open again" reverses the implementation status. Archiving preserves ratings and running tasks. The "Archived" filter offers "Restore". These decisions survive report rewrites and appear in agent contexts.
 
 ## Handing work to an agent
 
@@ -93,11 +93,11 @@ Cards remain editable JSON documents through the guarded CLI. Each saved version
 - The gear opens the settings: select the shared window/report language (English or German), add or remove projects, edit a project's name or folder with "Edit", "Open at sign-in" (autostart), "Available to Agents" (puts the folder on your user PATH so agents can run `vwatch`), and the command that installs the Skill in vBot. Editing preserves the project ID, Cards, ratings and history. Select the existing folder after moving or renaming it elsewhere.
 - Reinstalling keeps `data\` and the settings. Installation refuses to replace the CLI while an agent is using it.
 
-Both executables call the same service and share one SQLite database. vWatch needs Git on the PATH, `gh` optionally for CI state, and the WebView2 runtime that ships with Windows 11.
+Both executables call the same service and share one SQLite database. vWatch needs Git on the PATH and the WebView2 runtime that ships with Windows 11. GitHub measurements use the optional `gh` CLI.
 
 ## Setting up your agent
 
-The [operating Skill](../skill/vwatch/SKILL.md), embedded in the executables, teaches an agent the tracked daily run: `runs start` → `context` and repository study → `card put` → `portfolio context` → `portfolio put` → `runs finish`. Agents read ordinary text output and follow continuations. Card and brief writes require the `--context-token` from their complete context. A conflicting write is rejected until the agent rereads and reconciles the changed information.
+The [operating Skill](../skill/vwatch/SKILL.md), embedded in the executables, teaches the daily run. After `runs start`, the agent reads context and repositories for due Cards, saves them with `card put`, then reads `portfolio context` and updates the brief when due. After the status reports it reads `ideas context`, saves any proposal changes with `ideas put` and closes the run with `runs finish`. Each document write uses the context token for that operation. If someone changes the underlying information, the agent reads it again before retrying.
 
 Agents can also manage watched projects, ideas, ratings, replies, tasks, warnings and display preferences through the CLI when you request those changes. A daily run only observes repositories and updates vWatch's interpretation; it does not implement suggestions or invent your decisions. Autostart and PATH remain your choices in the window's settings.
 

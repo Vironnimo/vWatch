@@ -31,7 +31,7 @@
 **Measured facts, your agent's judgement.** vWatch itself only measures: commits, uncommitted and unpushed work, branches, worktrees and CI state. It never calls a model and never writes to your repositories. The assessment comes from the agent you already use, which reads the repository and saves its report through the `vwatch` CLI.
 
 <p align="center">
-  <img src=".github/assets/tour.webp" alt="A tour through vWatch in its dark theme: the Discover feed with new ideas to rate, the project tiles with each project's voice, the tidewatch project page with its next step and questions, and the ideas collection with ratings" width="880">
+  <img src=".github/assets/tour.webp" alt="The Discover feed with decisions and ideas, the project tiles, the tidewatch project page with its next step, and the ideas collection" width="880">
 </p>
 
 > [!NOTE]
@@ -60,7 +60,7 @@
 
 ## Get started
 
-vWatch runs on Windows 11 and needs [Git](https://git-scm.com/download/win) on your PATH. The [GitHub CLI](https://cli.github.com/) is optional and adds CI status.
+vWatch runs on Windows 11 and needs [Git](https://git-scm.com/download/win) on your PATH. The optional [GitHub CLI](https://cli.github.com/) adds CI status, pull requests and issues for GitHub repositories.
 
 1. **Install.** Download the zip from [Releases](https://github.com/Vironnimo/vWatch/releases), extract it and run its installer from that folder:
 
@@ -86,9 +86,9 @@ vWatch runs on Windows 11 and needs [Git](https://git-scm.com/download/win) on y
 
 ### Discover
 
-"Discover" is a feed of what is new since your last visit: new ideas and recommendations first, each rated with one click, then results waiting for your confirmation, then each project speaking in its own voice about its news and questions. Routine Git upkeep shrinks to one quiet line.
+"Discover" opens with work waiting for you. Review a result, answer a blocked Task or go through open decisions in sequence. Below that, rate new ideas and recommendations and read each project's news and questions. Routine Git upkeep fits on one line.
 
-![The Discover feed: the brief's greeting and new ideas from tidewatch, pixel-garden, trailnotes, ledger-lite and recipe-box, each with good, later and Reject buttons](.github/assets/today.webp)
+![The Discover feed showing open decisions above ideas you can rate](.github/assets/today.webp)
 
 ### All projects
 
@@ -106,11 +106,11 @@ Each project gets a page with its purpose, current state and next step, your goa
 
 Product ideas and recommendations such as next steps and repairs are kept apart, each with its own rating round: press 1 for good, 2 for later, 3 for nonsense and optionally add a reason. Ratings are kept with the stable item, also after a later report drops it.
 
-![The ideas collection: separate tabs for ideas and recommendations, a field for your own idea, filters for new, liked, later, in progress, implemented, archived and rejected ideas, and two idea cards with good, later and Reject buttons](.github/assets/ideas.webp)
+![The ideas collection with category and rating filters, an action to add your own idea and proposal cards with rating buttons](.github/assets/ideas.webp)
 
 ## Security and privacy
 
-- **Local only.** vWatch keeps its data in a SQLite database in `%LOCALAPPDATA%\Programs\vWatch\data`. It has no account, no telemetry and no server. Its only network access is the optional `gh` call for CI status.
+- **Local storage.** vWatch keeps its data in a SQLite database in `%LOCALAPPDATA%\Programs\vWatch\data`. It has no account, telemetry or server. Its optional GitHub integration uses `gh` to read CI status, pull requests and issues.
 - **Read-only on your repositories.** vWatch runs read-only Git commands. The window opens links and folders only when you click them, and shows files in Explorer instead of running them.
 - **The CLI trusts your Windows account.** Any program running as you can read and change vWatch's data through `vwatch`, the same way your agent does. That is the intended design.
 - **Reports can quote your code.** Cards contain what your agent wrote about your repositories. The operating Skill tells agents to keep credentials and personal content out of them; treat the data folder like the repositories themselves.
